@@ -39,6 +39,7 @@ from .const import (
     CONF_TEMP_SENSOR,
     DEFAULT_HEAT_PUMP_RESPONSE_SECONDS,
     DOMAIN,
+    HEAT_PUMP_CURVE_NUMBERS,
     HEAT_PUMP_NUMBERS,
     HOT_WATER_NUMBERS,
     HOUSE_NUMBERS,
@@ -97,6 +98,8 @@ class HouseController:
             self.values.update({k: v[4] for k, v in HEAT_PUMP_NUMBERS.items()})
         if entry.options.get(CONF_HOT_WATER):
             self.values.update({k: v[4] for k, v in HOT_WATER_NUMBERS.items()})
+        if entry.options.get(CONF_HEAT_PUMP) and entry.options.get(CONF_OUTDOOR):
+            self.values.update({k: v[4] for k, v in HEAT_PUMP_CURVE_NUMBERS.items()})
         self.device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
@@ -408,9 +411,49 @@ class HouseController:
             needed = self.heating_needed
             if self.read_season() is None or needed is None:
                 return None  # not known yet: leave the heat pump as it is
-            return needed, None
+            return needed, self._heat_pump_setpoint() if needed else None
         on = self.read_at_home() or self.read_prepare()
         return on, float(self.values["hot_water_temp"]) if on else None
+
+    def _heat_pump_setpoint(self) -> float | None:
+        """Weather compensation: the heat pump's setpoint from the outdoor temperature.
+
+        A straight line through the House's "Heat pump outlet at 0 °C" and "at 15 °C",
+        flat below 0 °C and above 15 °C, within the heat pump's min/max and rounded to its
+        step. It moves only once the curve is more than ¾ step from the setpoint it has, so
+        an outdoor reading on a rounding edge doesn't send the heat pump (and LG's cloud)
+        a new setpoint every minute. None: off (a number at 0, or not a climate heat pump).
+        Without an outdoor reading the current setpoint is kept.
+        """
+        at_cold = float(self.values.get("heat_pump_temp_0", 0))
+        at_mild = float(self.values.get("heat_pump_temp_15", 0))
+        entity_id = self.entry.options.get(CONF_HEAT_PUMP, "")
+        if not at_cold or not at_mild or not entity_id.startswith("climate."):
+            return None
+        current = self._kept[CONF_HEAT_PUMP].temp
+        if self.outdoor is None:
+            return current
+        outdoor = min(max(self.outdoor, 0.0), 15.0)
+        curve = at_cold + (at_mild - at_cold) * outdoor / 15.0
+        state = self.hass.states.get(entity_id)
+        attrs = state.attributes if state else {}
+        if (low := to_float(attrs.get("min_temp"))) is not None:
+            curve = max(curve, low)
+        if (high := to_float(attrs.get("max_temp"))) is not None:
+            curve = min(curve, high)
+        step = to_float(attrs.get("target_temp_step")) or 0.5
+        if current is not None and abs(curve - current) <= 0.75 * step:
+            return current
+        setpoint = round(curve / step) * step
+        _LOGGER.info(
+            "%s: heat pump %g °C for %.1f °C outside (%g °C at 0 °C, %g °C at 15 °C)",
+            self.entry.title,
+            setpoint,
+            self.outdoor,
+            at_cold,
+            at_mild,
+        )
+        return setpoint
 
     @staticmethod
     def _wanted_state(state: State, on: bool) -> str | None:
@@ -434,6 +477,7 @@ class HouseController:
             for key, kept in self._kept.items():
                 if entity_id := self.entry.options.get(key):
                     await self._async_keep(entity_id, kept, self._kept_wanted(key))
+        self._notify()  # the Season sensor shows the heat pump setpoint
 
     async def _async_keep(
         self, entity_id: str, kept: _Kept, wanted: tuple[bool, float | None] | None
@@ -540,6 +584,7 @@ class HouseController:
             "at_home": self.read_at_home(),
             "prepare_house": self.read_prepare(),
             "floor_thermostats": dict(self.pump_targets),
+            "heat_pump_setpoint": self._kept[CONF_HEAT_PUMP].temp,
         }
         if self.computes_season:
             return {

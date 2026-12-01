@@ -15,8 +15,10 @@ from .const import (
     BATH_NUMBERS,
     CONF_HEAT_PUMP,
     CONF_HOT_WATER,
+    CONF_OUTDOOR,
     CONFIG_NUMBERS,
     FLOOR_NUMBERS,
+    HEAT_PUMP_CURVE_NUMBERS,
     HEAT_PUMP_NUMBERS,
     HOT_WATER_NUMBERS,
     HOUSE_NUMBERS,
@@ -41,6 +43,8 @@ async def async_setup_entry(
             specs.update(HEAT_PUMP_NUMBERS)
         if entry.options.get(CONF_HOT_WATER):
             specs.update(HOT_WATER_NUMBERS)
+        if entry.options.get(CONF_HEAT_PUMP) and entry.options.get(CONF_OUTDOOR):
+            specs.update(HEAT_PUMP_CURVE_NUMBERS)
         async_add_entities([RoomNumber(ctl, key, spec, False) for key, spec in specs.items()])
         return
     entities = [RoomNumber(ctl, key, spec, False) for key, spec in ROOM_NUMBERS.items()]

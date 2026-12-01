@@ -1981,3 +1981,68 @@ async def test_drying_continues_when_the_new_threshold_is_still_exceeded(
         value=75,
     )
     assert _st(hass, AC)[0] == "dry"  # 80 % > 75 %
+
+
+# ---- Heat pump weather compensation -----------------------------------------------
+
+CURVE_COLD = "number.house_heat_pump_outlet_at_0_degc"
+CURVE_MILD = "number.house_heat_pump_outlet_at_15_degc"
+
+
+async def _setup_climate_heat_pump(hass, freezer, temp=25):
+    _climate(hass, "climate.heat_pump", "off", temp)  # 5–30 °C in 0.5 °C steps
+    await _add(hass, "Living Room", "room", ROOM_OPTIONS)
+    await _add(hass, "House", "house", {**HOUSE_FORM, "heat_pump_entity": "climate.heat_pump"})
+    await _settle(hass, freezer)
+
+
+def _pump_temps(house) -> list[float]:
+    return [
+        d["temperature"]
+        for name, d in house.calls
+        if d.get("entity_id") == "climate.heat_pump" and "temperature" in d
+    ]
+
+
+async def test_heat_pump_outlet_follows_the_outdoor_temperature(hass, house, freezer) -> None:
+    await _setup_climate_heat_pump(hass, freezer)
+    # off until both points are set: the heat pump keeps its own setpoint
+    assert hass.states.get(CURVE_COLD).state == "0.0"
+    assert _st(hass, "climate.heat_pump") == ("heat", 25)
+    assert _pump_temps(house) == []
+
+    await _number(hass, freezer, CURVE_COLD, 28)
+    await _number(hass, freezer, CURVE_MILD, 20)
+    # 10 °C outside: 28 − 8 × 10/15 = 22.67, rounded to the 0.5 °C step
+    assert _st(hass, "climate.heat_pump") == ("heat", 22.5)
+    assert _season(hass).attributes["heat_pump_setpoint"] == 22.5
+
+    await _outdoor(hass, freezer, 4)  # 25.87
+    assert _st(hass, "climate.heat_pump")[1] == 26.0
+    await _outdoor(hass, freezer, 4.2)  # 25.76: within ¾ step, not sent again
+    assert _pump_temps(house) == [22.5, 26.0]
+
+
+async def test_heat_pump_outlet_is_flat_beyond_the_points_and_within_limits(
+    hass, house, freezer
+) -> None:
+    await _setup_climate_heat_pump(hass, freezer)
+    await _number(hass, freezer, CURVE_COLD, 40)
+    await _number(hass, freezer, CURVE_MILD, 24)
+    await _outdoor(hass, freezer, -8)  # flat below 0 °C: 40, but the heat pump stops at 30
+    assert _st(hass, "climate.heat_pump") == ("heat", 30.0)
+
+
+async def test_heat_pump_outlet_without_outdoor_reading_is_kept(hass, house, freezer) -> None:
+    await _setup_climate_heat_pump(hass, freezer)
+    await _number(hass, freezer, CURVE_COLD, 28)
+    await _number(hass, freezer, CURVE_MILD, 20)
+    await _set(hass, freezer, OUTDOOR, "unavailable")
+    await _later(hass, freezer, 120)
+    assert _st(hass, "climate.heat_pump") == ("heat", 22.5)
+
+
+async def test_no_outlet_numbers_without_an_outdoor_sensor(hass, house, freezer) -> None:
+    await _add(hass, "House", "house", {**HOUSE_OPTIONS, "heat_pump_entity": HEAT_PUMP})
+    assert hass.states.get(CURVE_COLD) is None
+    assert hass.states.get("number.house_heat_pump_response_time") is not None

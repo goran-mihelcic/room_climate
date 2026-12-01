@@ -188,6 +188,13 @@ HEAT_PUMP_NUMBERS: Final = {
         "s",
     ),
 }
+# Only for a House with a heat pump and an outdoor sensor: weather compensation. While it
+# heats, a climate heat pump's setpoint (its outlet water temperature) follows the outdoor
+# temperature on a straight line through these two points, flat beyond them. 0 = off.
+HEAT_PUMP_CURVE_NUMBERS: Final = {
+    "heat_pump_temp_0": ("Heat pump outlet at 0 °C", 0.0, 70.0, 0.5, 0.0, "°C"),
+    "heat_pump_temp_15": ("Heat pump outlet at 15 °C", 0.0, 70.0, 0.5, 0.0, "°C"),
+}
 DEFAULT_AC_RESPONSE_SECONDS: Final = 60.0
 # Only for rooms with an A/C.
 AC_NUMBERS: Final = {
@@ -223,5 +230,7 @@ CONFIG_NUMBERS: Final = {
     "bath_on_minutes",
     "ac_response",
     "heat_pump_response",
+    "heat_pump_temp_0",
+    "heat_pump_temp_15",
     "command_pause",
 }
