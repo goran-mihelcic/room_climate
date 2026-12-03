@@ -194,6 +194,10 @@ HEAT_PUMP_NUMBERS: Final = {
 HEAT_PUMP_CURVE_NUMBERS: Final = {
     "heat_pump_temp_0": ("Heat pump outlet at 0 °C", 0.0, 70.0, 0.5, 0.0, "°C"),
     "heat_pump_temp_15": ("Heat pump outlet at 15 °C", 0.0, 70.0, 0.5, 0.0, "°C"),
+    # While nobody is home and Prepare house is off (rooms at the frost protection
+    # temperature): a lower curve. 0 = the home curve then too. Needs the home curve.
+    "heat_pump_away_0": ("Heat pump outlet away at 0 °C", 0.0, 70.0, 0.5, 0.0, "°C"),
+    "heat_pump_away_15": ("Heat pump outlet away at 15 °C", 0.0, 70.0, 0.5, 0.0, "°C"),
 }
 DEFAULT_AC_RESPONSE_SECONDS: Final = 60.0
 # Only for rooms with an A/C.
@@ -232,5 +236,7 @@ CONFIG_NUMBERS: Final = {
     "heat_pump_response",
     "heat_pump_temp_0",
     "heat_pump_temp_15",
+    "heat_pump_away_0",
+    "heat_pump_away_15",
     "command_pause",
 }

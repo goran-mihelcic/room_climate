@@ -2023,6 +2023,42 @@ async def test_heat_pump_outlet_follows_the_outdoor_temperature(hass, house, fre
     assert _pump_temps(house) == [22.5, 26.0]
 
 
+AWAY_COLD = "number.house_heat_pump_outlet_away_at_0_degc"
+AWAY_MILD = "number.house_heat_pump_outlet_away_at_15_degc"
+
+
+async def test_heat_pump_outlet_away_curve(hass, house, freezer) -> None:
+    """Nobody home, rooms at frost protection: the lower away curve (not when preparing)."""
+    await _setup_climate_heat_pump(hass, freezer)
+    await _number(hass, freezer, CURVE_COLD, 28)
+    await _number(hass, freezer, CURVE_MILD, 20)
+    await _outdoor(hass, freezer, 4)  # home curve: 25.87
+    assert _st(hass, "climate.heat_pump") == ("heat", 26.0)
+
+    await _set(hass, freezer, AT_HOME, "off")  # 4 °C outside, nobody home: frost protection
+    assert _season(hass).state == "frost_protection"
+    assert _st(hass, TRV_LR) == ("heat", 12.0)
+    # no away curve set: the home curve goes on
+    assert _st(hass, "climate.heat_pump") == ("heat", 26.0)
+    assert _season(hass).attributes["heat_pump_curve"] == "home"
+
+    await _number(hass, freezer, AWAY_COLD, 18)
+    await _number(hass, freezer, AWAY_MILD, 14)
+    # 18 − 4 × 4/15 = 16.93
+    assert _st(hass, "climate.heat_pump") == ("heat", 17.0)
+    assert _season(hass).attributes["heat_pump_curve"] == "away"
+    assert _season(hass).attributes["heat_pump_setpoint"] == 17.0
+
+    await _set(hass, freezer, PREPARE, "on")  # warming up for arrival: the home curve
+    assert _st(hass, "climate.heat_pump") == ("heat", 26.0)
+    await _set(hass, freezer, PREPARE, "off")
+    assert _st(hass, "climate.heat_pump") == ("heat", 17.0)
+    await _set(hass, freezer, AT_HOME, "on")
+    assert _season(hass).state == "heating"
+    assert _st(hass, "climate.heat_pump") == ("heat", 26.0)
+    assert _season(hass).attributes["heat_pump_curve"] == "home"
+
+
 async def test_heat_pump_outlet_is_flat_beyond_the_points_and_within_limits(
     hass, house, freezer
 ) -> None:

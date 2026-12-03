@@ -159,6 +159,8 @@ Room Climate keeps the House's heat pump **heating while any radiator should hea
 
 **Weather compensation** (optional, a `climate` heat pump and an outdoor sensor): while it heats, the heat pump's setpoint, its outlet (flow) water temperature, follows the outdoor temperature. Set *Heat pump outlet at 0 °C* and *Heat pump outlet at 15 °C* on the House device: between 0 and 15 °C outside the setpoint is on the straight line between the two, below 0 °C and above 15 °C it stays at the nearer one. It is kept within the heat pump's own limits, rounded to its temperature step, and changed only once the line has moved more than ¾ of a step, so the heat pump (and LG's cloud) isn't sent a new setpoint every minute. Without an outdoor reading the last setpoint is kept. Both numbers at 0 (the default) means no weather compensation: the heat pump keeps its own setpoint. The setpoint in use is the `heat_pump_setpoint` attribute of the House *Season* sensor.
 
+**Away curve** (optional): while nobody is home and *Prepare house* is off, rooms only keep the *Frost protection temperature*, so the heat pump needs much less. Set *Heat pump outlet away at 0 °C* and *Heat pump outlet away at 15 °C* on the House device and the setpoint follows that lower line instead, the same way (flat beyond the points, limits, step, ¾-step rule). It switches back to the home curve as soon as someone is home or *Prepare house* is turned on (warming up for arrival uses the home curve). Both at 0 (the default): the home curve is used when away too. The away curve needs the home curve to be set. The `heat_pump_curve` attribute of the *Season* sensor shows which curve is in use (`home` or `away`).
+
 Like the A/Cs, each command is sent once and given the **Heat pump response time** (House device, default 5 min) to show up in the heat pump's state, then sent again; after a second miss the notify services are told once. A change made by hand the other way is undone.
 
 ### Hot water
@@ -213,7 +215,7 @@ Commands sent by the integration carry their own context and devices get a 45 s 
 - Radiators (see [Radiator setpoint](#radiator-setpoint)): *Radiator multiplier* (2), *Max radiator temperature* (30 °C), *Radiator dead band* (0.2 °C).
 - Season (see [HVAC season](#hvac-season)): *Heating season temperature* (18 °C), *Cooling season temperature* (29 °C), *Indoor heating threshold* (21 °C), *Indoor cooling threshold* (29 °C), *Frost season temperature* (5 °C), *Season hysteresis* (1 °C), *Season change delay* (30 min).
 - *Heat pump response time* (5 min; with a heat pump or hot water), *Hot water temperature* (45 °C; with hot water), *Cloud command pause* (5 s).
-- *Heat pump outlet at 0 °C*, *Heat pump outlet at 15 °C* (0 = no weather compensation; with a heat pump and an outdoor sensor).
+- *Heat pump outlet at 0 °C*, *Heat pump outlet at 15 °C* (0 = no weather compensation), *Heat pump outlet away at 0 °C*, *Heat pump outlet away at 15 °C* (0 = the home curve when away too); with a heat pump and an outdoor sensor.
 
 **Room device**
 - *Target temperature* sensor (all state as attributes: season, schedule, room temperature, humidity, boost, radiator corrections, drying, manual target, …) and *Status* sensor (`comfort`, `eco`, `boost`, `manual`, `override`, `preheat`, `frost_protection`, `drying`, `off`, `waiting`, `paused`).

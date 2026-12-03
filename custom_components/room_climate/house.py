@@ -424,12 +424,20 @@ class HouseController:
         an outdoor reading on a rounding edge doesn't send the heat pump (and LG's cloud)
         a new setpoint every minute. None: off (a number at 0, or not a climate heat pump).
         Without an outdoor reading the current setpoint is kept.
+
+        While nobody is home and Prepare house is off (rooms only keep the frost protection
+        temperature), the away curve is used instead, if both its points are set.
         """
         at_cold = float(self.values.get("heat_pump_temp_0", 0))
         at_mild = float(self.values.get("heat_pump_temp_15", 0))
         entity_id = self.entry.options.get(CONF_HEAT_PUMP, "")
         if not at_cold or not at_mild or not entity_id.startswith("climate."):
             return None
+        curve_name = "home"
+        if self.heat_pump_away:
+            at_cold = float(self.values["heat_pump_away_0"])
+            at_mild = float(self.values["heat_pump_away_15"])
+            curve_name = "away"
         current = self._kept[CONF_HEAT_PUMP].temp
         if self.outdoor is None:
             return current
@@ -446,14 +454,24 @@ class HouseController:
             return current
         setpoint = round(curve / step) * step
         _LOGGER.info(
-            "%s: heat pump %g °C for %.1f °C outside (%g °C at 0 °C, %g °C at 15 °C)",
+            "%s: heat pump %g °C for %.1f °C outside (%s curve: %g °C at 0 °C, %g °C at 15 °C)",
             self.entry.title,
             setpoint,
             self.outdoor,
+            curve_name,
             at_cold,
             at_mild,
         )
         return setpoint
+
+    @property
+    def heat_pump_away(self) -> bool:
+        """The away curve applies: nobody home, not preparing the house, both points set."""
+        if self.read_at_home() or self.read_prepare():
+            return False
+        return bool(self.values.get("heat_pump_away_0")) and bool(
+            self.values.get("heat_pump_away_15")
+        )
 
     @staticmethod
     def _wanted_state(state: State, on: bool) -> str | None:
@@ -585,6 +603,7 @@ class HouseController:
             "prepare_house": self.read_prepare(),
             "floor_thermostats": dict(self.pump_targets),
             "heat_pump_setpoint": self._kept[CONF_HEAT_PUMP].temp,
+            "heat_pump_curve": "away" if self.heat_pump_away else "home",
         }
         if self.computes_season:
             return {
