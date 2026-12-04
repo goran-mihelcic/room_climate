@@ -1070,6 +1070,88 @@ async def test_comfort_season_everything_off(hass, house, freezer) -> None:
     assert _status(hass) == "off"
 
 
+async def test_room_below_frost_temperature_heats_in_comfort(hass, house, freezer) -> None:
+    for e in (TRV_LR, TRV_DIN):
+        _climate(hass, e, "off", 15, current_temperature=10)  # no correction
+    hass.states.async_set(AT_HOME, "off")
+    await _setup(hass, freezer)
+    await _set(hass, freezer, SEASON, "Comfort")
+    assert _st(hass, TRV_LR)[0] == "off"
+
+    # below the House frost temperature (12): the room keeps it, the bathroom with it
+    await _set(hass, freezer, TEMP, "11.5")
+    for e in (TRV_LR, TRV_DIN, BATH_TRV):
+        assert _st(hass, e) == ("heat", 12.0)
+    assert _st(hass, THERMO) == ("heat", 12.0)
+    assert _st(hass, AC)[0] == "off"
+    assert _status(hass) == "frost_protection"
+    assert _attr(hass, "reason") == "room_below_frost"
+
+    # keeps heating until the frost hysteresis (0.5) above it
+    await _set(hass, freezer, TEMP, "12.4")
+    assert _st(hass, TRV_LR) == ("heat", 12.0)
+    await _set(hass, freezer, TEMP, "12.5")
+    for e in (TRV_LR, TRV_DIN, BATH_TRV, THERMO):
+        assert _st(hass, e)[0] == "off"
+    assert _status(hass) == "off"
+    await _set(hass, freezer, TEMP, "12.0")
+    assert _st(hass, TRV_LR)[0] == "off"  # not below: stays off
+
+    # the hysteresis is a House setting
+    await _service(
+        hass,
+        freezer,
+        "number",
+        "set_value",
+        "number.house_frost_protection_hysteresis",
+        value=1.0,
+    )
+    await _set(hass, freezer, TEMP, "11.9")
+    await _set(hass, freezer, TEMP, "12.5")
+    assert _st(hass, TRV_LR) == ("heat", 12.0)
+    await _set(hass, freezer, TEMP, "13.0")
+    assert _st(hass, TRV_LR)[0] == "off"
+
+
+async def test_room_below_frost_temperature_heats_when_not_in_use(hass, house, freezer) -> None:
+    for e in (TRV_LR, TRV_DIN):
+        _climate(hass, e, "off", 15, current_temperature=10)
+    hass.states.async_set(SEASON, "Comfort")
+    hass.states.async_set(TEMP, "10")
+    await _setup(hass, freezer)
+    await _service(hass, freezer, "switch", "turn_off", "switch.living_room_in_use")
+    assert _st(hass, TRV_LR) == ("heat", 12.0)
+    assert _status(hass) == "frost_protection"
+
+
+@pytest.mark.radiator_push
+async def test_room_below_frost_temperature_radiators_pushed(hass, house, freezer) -> None:
+    for e in (TRV_LR, TRV_DIN):
+        _climate(hass, e, "off", 15, current_temperature=10)
+    hass.states.async_set(SEASON, "Comfort")
+    hass.states.async_set(AT_HOME, "off")
+    hass.states.async_set(TEMP, "11.1")
+    await _setup(hass, freezer)
+    assert _st(hass, TRV_LR) == ("heat", 14.0)  # 12 + 2 × 0.9 rounded up
+
+
+async def test_no_frost_guard_in_cooling_season(hass, house, freezer) -> None:
+    hass.states.async_set(SEASON, "Cooling")
+    hass.states.async_set(AT_HOME, "off")
+    hass.states.async_set(TEMP, "10")
+    await _setup(hass, freezer)
+    assert _st(hass, TRV_LR)[0] == "off"
+    assert _status(hass) == "off"
+
+
+async def test_no_frost_guard_without_room_sensor(hass, house, freezer) -> None:
+    hass.states.async_set(SEASON, "Comfort")
+    _climate(hass, TRV_LR, "off", 15, current_temperature=10)
+    _climate(hass, TRV_DIN, "off", 15, current_temperature=10)
+    await _setup(hass, freezer, temperature_sensor=None)
+    assert _st(hass, TRV_LR)[0] == "off"
+
+
 async def test_waiting_when_season_unavailable(hass, house, freezer) -> None:
     hass.states.async_set(SEASON, "unavailable")
     await _setup(hass, freezer)

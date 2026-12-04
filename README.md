@@ -67,7 +67,7 @@ The House works out the season from the outdoor temperature, the reference room 
 - **Delay** (*Season change delay*, 30 min): a new season must be wanted for that long before it takes over; a shorter spell is ignored. Leaving or coming home acts at once.
 - An unavailable outdoor sensor keeps the current season. Until the sensor has a first value, rooms wait. After a restart the last season carries on.
 - **Heat pump:** heating while any room or bathroom has radiators set to heat, off otherwise (see [Heat pump](#heat-pump)).
-- **Nobody home in heating weather** (outdoor between the frost and heating season temperatures) is Comfort: every radiator, bathroom radiator and floor thermostat is switched off.
+- **Nobody home in heating weather** (outdoor between the frost and heating season temperatures) is Comfort: every radiator, bathroom radiator and floor thermostat is switched off, unless a room drops below the frost protection temperature (see below).
 
 All these temperatures are on the House device (Configuration). The *Season* sensor shows the outdoor and reference temperatures and, while a change is waiting out the delay, the next season and since when.
 
@@ -83,6 +83,8 @@ Houses set up before 0.4 read the season from an *HVAC season entity* until an o
 | **Cooling** | A/C cools to the cooling temperature on schedule, off outside it. Needs someone home or *Prepare house* on. Radiators off. | off |
 | **Comfort** | off | off |
 | not known yet (outdoor sensor never read), or no House set up | devices held as they are (status *waiting*) | same |
+
+**A room never stays below the frost protection temperature.** A room that the table switches *off* (in any season but Cooling) and that has a *Room temperature sensor* goes into frost protection when its temperature drops below the House's *Frost protection temperature*. It stays there until it is the House's *Frost protection hysteresis* (0.5 °C) above that temperature, then switches off again. Its radiators, bathroom radiators, floor thermostat and the heat pump work as in the frost protection season. The status is `frost_protection` and the *Target temperature* sensor's `reason` is `room_below_frost`.
 
 The frost protection temperature is set on the House device and applies to every room. The pre-heat temperature is set on the House device too; a room can override it with its own *Pre-heat temperature* (0 = use the House's). Its bathroom follows the room.
 
@@ -211,7 +213,7 @@ Commands sent by the integration carry their own context and devices get a 45 s 
 - *Season* sensor (`heating`, `cooling`, `comfort`, `frost_protection`, `waiting`); attributes show the outdoor and reference temperatures, the next season and since when, pre-heat, presence, prepare house and each floor thermostat's setpoint.
 - *Automatic control* switch (see [Automatic control](#automatic-control)).
 - *Debug log file* switch (see [Logging](#logging)).
-- *Frost protection temperature* (12 °C, what rooms keep in frost protection), *Pre-heat temperature* (18 °C, for every room that has no pre-heat temperature of its own), *Drying humidity threshold* (65 %), *Drying hysteresis* (5 %).
+- *Frost protection temperature* (12 °C, what rooms keep in frost protection, and the lowest any room with a temperature sensor is allowed to fall to), *Frost protection hysteresis* (0.5 °C, Configuration), *Pre-heat temperature* (18 °C, for every room that has no pre-heat temperature of its own), *Drying humidity threshold* (65 %), *Drying hysteresis* (5 %).
 - Radiators (see [Radiator setpoint](#radiator-setpoint)): *Radiator multiplier* (2), *Max radiator temperature* (30 °C), *Radiator dead band* (0.2 °C).
 - Season (see [HVAC season](#hvac-season)): *Heating season temperature* (18 °C), *Cooling season temperature* (29 °C), *Indoor heating threshold* (21 °C), *Indoor cooling threshold* (29 °C), *Frost season temperature* (5 °C), *Season hysteresis* (1 °C), *Season change delay* (30 min).
 - *Heat pump response time* (5 min; with a heat pump or hot water), *Hot water temperature* (45 °C; with hot water), *Cloud command pause* (5 s).

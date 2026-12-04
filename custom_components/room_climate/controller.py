@@ -147,6 +147,7 @@ class RoomController:
         self.boost: bool = False
         self.cooler_boost: bool = False
         self.drying: bool = False
+        self.frost_guard: bool = False  # an "off" room below the frost temperature heats
         self._dry_limits: tuple[float, float] | None = None  # (threshold, hysteresis) last used
         self.room_target: float | None = None
         self.heater_setpoint: float | None = None
@@ -553,6 +554,7 @@ class RoomController:
             self.regime, self.reason = REGIME_PREHEAT, "prepare_house"
         else:
             self.regime, self.reason = REGIME_OFF, "comfort_season"
+        self._check_frost_guard(house, season)
 
         # ---- period keys: a change resets manual targets ----------------
         room_key = (self.regime, self.in_schedule, v["override"])
@@ -672,6 +674,46 @@ class RoomController:
             self.bath_target, self.bath_status = None, "off"
         if self.bath_status != "waiting" and self._held(self.bath_heaters, self.floor):
             self.bath_status = "manual_control"
+
+    def _check_frost_guard(self, house: HouseController | None, season: str | None) -> None:
+        """A room that would be off still keeps the frost temperature.
+
+        The frost protection season only follows the outdoor temperature, so on a mild day
+        with nobody home (Comfort) the rooms could fall well below it. A room with its own
+        temperature sensor that is below the House frost temperature heats to it (regime
+        frost) until it is the House frost hysteresis above it. Never in the cooling season.
+        """
+        room = self.room_temperature
+        if (
+            house is None
+            or self.regime != REGIME_OFF
+            or self.reason == "waiting"
+            or season == SEASON_COOL
+            or not self.entry.options.get(CONF_TEMP_SENSOR)
+            or room is None
+        ):
+            self.frost_guard = False
+            return
+        frost = float(house.values["frost"])
+        if not self.frost_guard and room < frost:
+            self.frost_guard = True
+            _LOGGER.debug(
+                "%s: room %.1f below the frost temperature %.1f (%s): frost protection",
+                self.entry.title,
+                room,
+                frost,
+                self.reason,
+            )
+        elif self.frost_guard and room >= frost + float(house.values["frost_hysteresis"]):
+            self.frost_guard = False
+            _LOGGER.debug(
+                "%s: room %.1f back above the frost temperature %.1f + hysteresis: off again",
+                self.entry.title,
+                room,
+                frost,
+            )
+        if self.frost_guard:
+            self.regime, self.reason = REGIME_FROST, "room_below_frost"
 
     def _radiator_setpoint(self, target: float | None, house: HouseController | None):
         """The room target pushed by the House multiplier times the room's difference.

@@ -141,6 +141,9 @@ RADIATOR_STEP: Final = 0.5  # the radiator push (multiplier × difference) is ro
 # key: (name, min, max, step, default, unit)
 HOUSE_NUMBERS: Final = {
     "frost": ("Frost protection temperature", 5.0, 18.0, 0.5, 12.0, "°C"),
+    # A room that would be off but is below the frost temperature heats until it is this
+    # much above it (rooms with a temperature sensor, any season but cooling).
+    "frost_hysteresis": ("Frost protection hysteresis", 0.0, 3.0, 0.1, 0.5, "°C"),
     "preheat": ("Pre-heat temperature", 10.0, 25.0, 0.5, 18.0, "°C"),
     "dry_humidity": ("Drying humidity threshold", 40.0, 90.0, 1.0, 65.0, "%"),
     "dry_hysteresis": ("Drying hysteresis", 1.0, 20.0, 1.0, 5.0, "%"),
@@ -216,6 +219,7 @@ BATH_NUMBERS: Final = {
 }
 # Shown under "Configuration" on the device page rather than "Controls".
 CONFIG_NUMBERS: Final = {
+    "frost_hysteresis",
     "dry_hysteresis",
     "heat_season",
     "cool_season",
