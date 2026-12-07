@@ -224,7 +224,8 @@ class BathHeatingSwitch(TimedSwitch):
 
 
 class FloorHeatingSwitch(RoomClimateMixin, SwitchEntity, RestoreEntity):
-    """The room's floor heating also heats outside a boost, whenever the room heats."""
+    """The room's floor heating also heats outside a boost, whenever the room heats.
+    Switched off by the room when its schedule changes."""
 
     _attr_icon = "mdi:heating-coil"
 
@@ -240,6 +241,7 @@ class FloorHeatingSwitch(RoomClimateMixin, SwitchEntity, RestoreEntity):
         last = await self.async_get_last_state()
         if last is not None and last.state in ("on", "off"):
             self._ctl.values["floor_heating"] = last.state == "on"
+        self.async_on_remove(self._ctl.async_add_listener(self.async_write_ha_state))
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         self._set(True)

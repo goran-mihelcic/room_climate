@@ -135,7 +135,7 @@ Radiators are no boost method since 1.4. A room that boosted with them keeps the
 A room can have floor heating of its own (*Floor heating* in the room setup; the bathroom's floor heating is set in the bathroom step). It is off unless:
 
 - a boost uses it (see *Boost method*), or
-- its **Floor heating** switch (room device, off by default) is on: then it also heats whenever the room heats: comfort, eco and pre-heat. Not in frost protection, comfort season or cooling.
+- its **Floor heating** switch (room device, off by default) is on: then it also heats whenever the room heats: comfort, eco and pre-heat. Not in frost protection, comfort season or cooling. The switch turns itself off when the room's schedule starts or ends, so it lasts one schedule period.
 
 It is set to the room's *Floor heating temperature* (27 °C). A setpoint changed on its thermostat is kept until the next period change. It counts as heating for the heat pump.
 
@@ -188,6 +188,12 @@ The bathroom schedule applies only while the room is heating. In frost protectio
 
 The *Override* switch applies the override temperature (heating or cooling) for the override duration (0 = until switched off). It survives restarts.
 
+### Thermostat
+
+Every room device has a thermostat (climate entity named after the room, e.g. `climate.living_room`) for dashboards, the more-info dial, the phone app and voice assistants. It shows the room temperature and humidity, the room's target and what the room does (heat, cool, dry or off; heating, cooling, drying or idle). The mode only shows what the room does and can't be chosen.
+
+Turning the dial while the room heats or cools to a target sets a **manual target** for the room, like a remote: status *manual*, until the next period change (schedule on ↔ off, season, presence, *In use*, ...), a setting change or *Resume automatic*. It ends a running override. In frost protection, pre-heat, or while the room is off, the dial can't be changed. The dial's range is the room's manual heating or cooling limits (Configure).
+
 ## Automatic control
 
 The House device's **Automatic control** switch (on by default) turns Room Climate's management on and off for the whole house.
@@ -221,6 +227,7 @@ Commands sent by the integration carry their own context and devices get a 45 s 
 
 **Room device**
 - *Target temperature* sensor (all state as attributes: season, schedule, room temperature, humidity, boost, radiator corrections, drying, manual target, …) and *Status* sensor (`comfort`, `eco`, `boost`, `manual`, `override`, `preheat`, `frost_protection`, `drying`, `off`, `waiting`, `paused`).
+- *Thermostat* (climate entity, see [Thermostat](#thermostat)).
 - Controls: *Resume automatic* (button), *In use*, *Override*, *Floor heating* and *Floor heating temperature* (27 °C) (rooms with floor heating), *Comfort temperature* (21 °C), *Eco temperature* (19 °C), *Cooling temperature* (25 °C), *Override temperature* (22 °C), *Pre-heat temperature* (0 = the House's; any other value overrides it for this room).
 - Configuration: *Boost method* (rooms with an A/C or floor heating), *A/C response time* (60 s) (rooms with an A/C), *Boost threshold* (1.5 °C), *Boost exit margin* (0.3 °C), *Max radiator correction* (3 °C), *Override duration* (120 min).
 

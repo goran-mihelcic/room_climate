@@ -140,6 +140,7 @@ class RoomController:
         self.regime: str = REGIME_OFF
         self.reason: str = "waiting"
         self.in_schedule: bool = False
+        self._schedule_seen = False  # in_schedule has been read once (no reset at start-up)
         self.in_bath_period: bool = False
         self.room_temperature: float | None = None
         self.humidity: float | None = None
@@ -303,6 +304,23 @@ class RoomController:
             if self.values.get(key):
                 end()  # also calls settings_changed
         self.settings_changed()
+
+    @callback
+    def set_manual_target(self, temp: float) -> None:
+        """The room's thermostat dial: a manual target until the next period, like a
+        remote. It replaces a running override. Only while heating or cooling to a target
+        (the thermostat checks)."""
+        if self.values.get("override") and (end := self.end_timers.get("override")):
+            end()  # the override ends; its period change must not drop the new target
+            self._compute()
+        group = self.coolers if self.regime == REGIME_COOL else self.heaters
+        _LOGGER.info(
+            "%s: target %.1f set on the thermostat until next period", self.entry.title, temp
+        )
+        group.manual_target = temp
+        self._compute()
+        self._notify()
+        self.request_update()
 
     # ------------------------------------------------------------------
     # Manual change detection
@@ -521,7 +539,16 @@ class RoomController:
             CONF_TEMP_SENSOR, "current_temperature"
         )
         self.humidity = self._read_sensor_or_devices(CONF_HUMIDITY_SENSOR, "current_humidity")
-        self.in_schedule = self._read_schedule(CONF_SCHEDULE)
+        was_in_schedule, self.in_schedule = self.in_schedule, self._read_schedule(CONF_SCHEDULE)
+        if (
+            self._schedule_seen
+            and was_in_schedule != self.in_schedule
+            and self.values.get("floor_heating")
+        ):
+            # The Floor heating switch is for the period it was turned on in.
+            _LOGGER.info("%s: schedule changed, Floor heating switched off", self.entry.title)
+            self.values["floor_heating"] = False
+        self._schedule_seen = True
         self.in_bath_period = self.has_bathroom and self._read_schedule(CONF_BATH_SCHEDULE)
         self._update_corrections()
 

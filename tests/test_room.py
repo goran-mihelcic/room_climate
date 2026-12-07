@@ -11,8 +11,10 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, State
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -142,7 +144,24 @@ async def house(hass: HomeAssistant, freezer, request, monkeypatch):
     # lagging: temperature and fan commands are accepted but not reported (slow cloud polling)
     fake = SimpleNamespace(calls=[], notes=[], stuck=set(), broken=set(), linked={}, lagging=set())
 
+    # The rooms' thermostats load HA's climate integration, whose services would replace
+    # the fakes below: set it up first, then send calls for our own thermostats to them.
+    assert await async_setup_component(hass, "climate", {})
+
+    async def _own(call) -> bool:
+        entity = hass.data["climate"].get_entity(call.data["entity_id"])
+        if entity is None or entity.platform.platform_name != DOMAIN:
+            return False
+        data = {k: v for k, v in call.data.items() if k != "entity_id"}
+        if "hvac_mode" in data:
+            await entity.async_set_hvac_mode(data["hvac_mode"])
+        else:
+            await entity.async_set_temperature(**data)
+        return True
+
     async def set_hvac_mode(call):
+        if await _own(call):
+            return
         fake.calls.append(("set_hvac_mode", dict(call.data)))
         if call.data["entity_id"] in fake.stuck:
             return
@@ -153,6 +172,8 @@ async def house(hass: HomeAssistant, freezer, request, monkeypatch):
 
     def _setter(service, attribute):
         async def handler(call):
+            if await _own(call):
+                return
             fake.calls.append((service, dict(call.data)))
             if call.data["entity_id"] in fake.broken:
                 raise TypeError("'>=' not supported between instances of 'NoneType' and 'int'")
@@ -861,14 +882,38 @@ async def test_room_floor_heating_switch(hass, house, freezer) -> None:
         value=25,
     )
     assert _st(hass, ROOM_FLOOR) == ("heat", 25.0)
-    await _set(hass, freezer, SCHEDULE, "off")  # eco: the room still heats
-    assert _st(hass, ROOM_FLOOR) == ("heat", 25.0)
     await _set(hass, freezer, SEASON, "Cooling")  # the room doesn't heat: floor off
     assert _st(hass, ROOM_FLOOR)[0] == "off"
     await _set(hass, freezer, SEASON, "Heating")
     assert _st(hass, ROOM_FLOOR) == ("heat", 25.0)
     await _service(hass, freezer, "switch", "turn_off", FLOOR_SWITCH)
     assert _st(hass, ROOM_FLOOR)[0] == "off"
+
+    # on again in eco: the room still heats
+    await _set(hass, freezer, SCHEDULE, "off")
+    await _service(hass, freezer, "switch", "turn_on", FLOOR_SWITCH)
+    assert _st(hass, ROOM_FLOOR) == ("heat", 25.0)
+
+
+async def test_room_floor_heating_switch_ends_with_the_schedule_period(
+    hass, house, freezer
+) -> None:
+    await _setup(hass, freezer, room_floor=ROOM_FLOOR)
+    await _service(hass, freezer, "switch", "turn_on", FLOOR_SWITCH)
+    assert _st(hass, ROOM_FLOOR) == ("heat", 27.0)
+    await _set(hass, freezer, SCHEDULE, "off")  # period ends: switch off, floor off
+    assert hass.states.get(FLOOR_SWITCH).state == "off"
+    assert _st(hass, ROOM_FLOOR)[0] == "off"
+
+    await _service(hass, freezer, "switch", "turn_on", FLOOR_SWITCH)
+    assert _st(hass, ROOM_FLOOR) == ("heat", 27.0)
+    await _set(hass, freezer, SCHEDULE, "on")  # and when the next one starts
+    assert hass.states.get(FLOOR_SWITCH).state == "off"
+    assert _st(hass, ROOM_FLOOR)[0] == "off"
+    await _set(hass, freezer, TEMP, "20.4")  # anything else leaves it alone
+    await _service(hass, freezer, "switch", "turn_on", FLOOR_SWITCH)
+    await _set(hass, freezer, SEASON, "Heating")
+    assert hass.states.get(FLOOR_SWITCH).state == "on"
 
 
 async def test_boost_select_with_floor_heating_but_no_ac(hass, house, freezer) -> None:
@@ -1799,6 +1844,97 @@ async def test_resume_automatic_button(hass, house, freezer) -> None:
     await _service(hass, freezer, "button", "press", button)
     assert hass.states.get("switch.living_room_override").state == "off"
     assert _st(hass, TRV_LR) == ("heat", 21.0)
+
+
+# ---- room thermostat (dial) ------------------------------------------------------
+
+THERMOSTAT = "climate.living_room"
+
+
+async def test_thermostat_shows_the_room(hass, house, freezer) -> None:
+    await _setup(hass, freezer)
+    st = hass.states.get(THERMOSTAT)
+    assert st.state == "heat"
+    assert st.attributes["hvac_modes"] == ["heat"]
+    assert st.attributes["hvac_action"] == "heating"  # 20.5 below 21
+    assert st.attributes["temperature"] == 21.0
+    assert st.attributes["current_temperature"] == 20.5
+    assert st.attributes["current_humidity"] == 50.0
+    assert (st.attributes["min_temp"], st.attributes["max_temp"]) == (16.0, 24.0)
+    assert st.attributes["status"] == "comfort"
+
+    await _set(hass, freezer, TEMP, "21.2")
+    assert hass.states.get(THERMOSTAT).attributes["hvac_action"] == "idle"
+
+    await _set(hass, freezer, SEASON, "Comfort")
+    st = hass.states.get(THERMOSTAT)
+    assert st.state == "off"
+    assert st.attributes.get("temperature") is None
+    assert st.attributes["hvac_action"] == "off"
+
+    await _set(hass, freezer, HUMIDITY, "80")  # drying with the A/C
+    assert hass.states.get(THERMOSTAT).state == "dry"
+
+    await _set(hass, freezer, AT_HOME, "off")
+    await _set(hass, freezer, SEASON, "Cooling")
+    await _set(hass, freezer, AT_HOME, "on")
+    st = hass.states.get(THERMOSTAT)
+    assert (st.state, st.attributes["temperature"]) == ("cool", 25.0)
+    assert (st.attributes["min_temp"], st.attributes["max_temp"]) == (22.0, 28.0)
+
+
+async def test_thermostat_dial_sets_a_manual_target(hass, house, freezer) -> None:
+    await _setup(hass, freezer)
+    await _service(hass, freezer, "climate", "set_temperature", THERMOSTAT, temperature=22.5)
+    for e in (TRV_LR, TRV_DIN, BATH_TRV):
+        assert _st(hass, e) == ("heat", 22.5)
+    assert _status(hass) == "manual"
+    assert hass.states.get(THERMOSTAT).attributes["temperature"] == 22.5
+
+    # until the schedule changes
+    await _set(hass, freezer, SCHEDULE, "off")
+    assert _st(hass, TRV_LR) == ("heat", 19.0)
+    assert hass.states.get(THERMOSTAT).attributes["temperature"] == 19.0
+    assert _status(hass) == "eco"
+
+
+async def test_thermostat_dial_ends_an_override(hass, house, freezer) -> None:
+    await _setup(hass, freezer)
+    await _service(hass, freezer, "switch", "turn_on", "switch.living_room_override")
+    assert _st(hass, TRV_LR) == ("heat", 22.0)
+    await _service(hass, freezer, "climate", "set_temperature", THERMOSTAT, temperature=20)
+    assert hass.states.get("switch.living_room_override").state == "off"
+    assert _st(hass, TRV_LR) == ("heat", 20.0)
+    assert _status(hass) == "manual"
+
+
+async def test_thermostat_dial_in_cooling(hass, house, freezer) -> None:
+    hass.states.async_set(SEASON, "Cooling")
+    await _setup(hass, freezer)
+    assert _st(hass, AC) == ("cool", 25.0)
+    await _service(hass, freezer, "climate", "set_temperature", THERMOSTAT, temperature=23.5)
+    assert _st(hass, AC) == ("cool", 23.5)
+    assert _status(hass) == "manual"
+
+
+async def test_thermostat_dial_only_while_heating_or_cooling(hass, house, freezer) -> None:
+    hass.states.async_set(SEASON, "Frost protection")
+    await _setup(hass, freezer)
+    st = hass.states.get(THERMOSTAT)
+    assert (st.state, st.attributes["temperature"]) == ("heat", 12.0)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "climate",
+            "set_temperature",
+            {"entity_id": THERMOSTAT, "temperature": 20},
+            blocking=True,
+        )
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "climate", "set_hvac_mode", {"entity_id": THERMOSTAT, "hvac_mode": "off"}, blocking=True
+        )
+    await _settle(hass, freezer)
+    assert _st(hass, TRV_LR) == ("heat", 12.0)
 
 
 AUTOMATIC = "switch.house_automatic_control"
