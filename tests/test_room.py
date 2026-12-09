@@ -1115,6 +1115,44 @@ async def test_comfort_season_everything_off(hass, house, freezer) -> None:
     assert _status(hass) == "off"
 
 
+TARGET = "sensor.living_room_target_temperature"
+BATH_TARGET = "sensor.living_room_bathroom_target_temperature"
+
+
+async def test_target_shown_while_off(hass, house, freezer) -> None:
+    await _setup(hass, freezer)
+    assert hass.states.get(TARGET).state == "21.0"
+    assert _attr(hass, "target_source") == "target"
+
+    # off: the frost limit the room is kept above (display only: devices stay off)
+    await _set(hass, freezer, SEASON, "Comfort")
+    assert hass.states.get(TARGET).state == "12.0"
+    assert _attr(hass, "target_source") == "frost_limit"
+    assert hass.states.get(BATH_TARGET).state == "12.0"
+    assert _st(hass, TRV_LR)[0] == "off"
+    assert _status(hass) == "off"
+    await _service(
+        hass, freezer, "number", "set_value", "number.house_frost_protection_temperature", value=8
+    )
+    assert hass.states.get(TARGET).state == "8.0"
+
+    # cooling season with the A/C off: the cooling temperature
+    await _set(hass, freezer, SEASON, "Cooling")
+    await _set(hass, freezer, SCHEDULE, "off")
+    assert _st(hass, AC)[0] == "off"
+    assert hass.states.get(TARGET).state == "25.0"
+    assert _attr(hass, "target_source") == "cooling_off"
+    assert hass.states.get(BATH_TARGET).state == "unknown"  # nothing cools a bathroom
+    await _service(hass, freezer, "switch", "turn_off", "switch.living_room_in_use")
+    assert hass.states.get(TARGET).state == "25.0"
+
+
+async def test_no_frost_limit_shown_without_room_sensor(hass, house, freezer) -> None:
+    hass.states.async_set(SEASON, "Comfort")
+    await _setup(hass, freezer, temperature_sensor=None)
+    assert hass.states.get(TARGET).state == "unknown"  # not guarded
+
+
 async def test_room_below_frost_temperature_heats_in_comfort(hass, house, freezer) -> None:
     for e in (TRV_LR, TRV_DIN):
         _climate(hass, e, "off", 15, current_temperature=10)  # no correction

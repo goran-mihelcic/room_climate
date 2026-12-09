@@ -101,7 +101,7 @@ class TargetSensor(_ControllerSensor):
 
     @property
     def native_value(self) -> float | None:
-        return self._ctl.bath_target if self._bathroom else self._ctl.room_target
+        return self._ctl.shown_bath_target if self._bathroom else self._ctl.shown_target
 
 
 class StatusSensor(_ControllerSensor):

@@ -969,12 +969,46 @@ class RoomController:
     # ------------------------------------------------------------------
     # Attributes for sensors
     # ------------------------------------------------------------------
+    def _shown_target(self) -> tuple[float | None, str | None]:
+        """What the Target temperature sensor shows, and why (display only).
+
+        The room's target while it has one. A room that is off shows the temperature it is
+        kept above (the frost limit, rooms with their own sensor, not in cooling); in the
+        cooling season an A/C that is off shows the room's cooling temperature.
+        """
+        if self.room_target is not None:
+            return self.room_target, "target"
+        house = self._house()
+        if self.reason == "waiting" or house is None:
+            return None, None
+        if self.season == SEASON_COOL:
+            return float(self.values["cool"]), "cooling_off"
+        if self.regime == REGIME_OFF and self.entry.options.get(CONF_TEMP_SENSOR):
+            return float(house.values["frost"]), "frost_limit"
+        return None, None
+
+    @property
+    def shown_target(self) -> float | None:
+        return self._shown_target()[0]
+
+    @property
+    def shown_bath_target(self) -> float | None:
+        """The bathroom's target; while it is off, the room's frost limit (it heats with
+        the room when the room drops below it). Nothing in cooling: no A/C there."""
+        if self.bath_target is not None or not self.has_bathroom:
+            return self.bath_target
+        target, source = self._shown_target()
+        return target if source == "frost_limit" else None
+
     def room_attributes(self) -> dict[str, Any]:
         manual = (
             self.heaters.manual_target if self.regime != REGIME_COOL else self.coolers.manual_target
         )
         return {
             "status": self.room_status,
+            # target: being heated/cooled to it; frost_limit: off, heats below it;
+            # cooling_off: A/C off in the cooling season (its cooling temperature)
+            "target_source": self._shown_target()[1],
             "regime": self.regime,
             "reason": self.reason,
             "season": self.season,
