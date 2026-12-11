@@ -8,8 +8,6 @@
           "name": "Name",
           "outdoor_entity": "Outdoor temperature sensor",
           "reference_entity": "Reference room temperature sensor",
-          "at_home_entity": "At home entity",
-          "prepare_entity": "Prepare house entity",
           "heat_pump_entity": "Heat pump",
           "hot_water_entity": "Hot water",
           "notify_services": "Notify services"
@@ -17,10 +15,8 @@
         "data_description": {
           "outdoor_entity": "The HVAC season (Heating, Cooling, Frost protection, Comfort) is computed from it with the season temperatures on the House device.",
           "reference_entity": "Optional. An indoor temperature that can force heating or cooling (indoor heating and cooling thresholds).",
-          "at_home_entity": "Off means nobody is home: no heating unless it is cold enough for frost protection, cooling stops.",
-          "prepare_entity": "Optional. When on while away, rooms in use pre-heat in heating weather or cool in the cooling season before arrival.",
           "heat_pump_entity": "Optional. Set to heat while any room or bathroom has radiators set to heat, and off otherwise. A climate entity is switched with its HVAC mode (heat / off).",
-          "hot_water_entity": "Optional. On at the hot water temperature (House device) while someone is home or Prepare house is on, off otherwise.",
+          "hot_water_entity": "Optional. On at the hot water temperature (House device) while Presence is Home or Arriving, off while Away.",
           "notify_services": "Optional. Told when an A/C does not switch mode: a notify action such as mobile_app_my_phone, or a notify entity such as notify.my_group."
         }
       },
@@ -49,7 +45,7 @@
           "schedule": "Optional schedule helper. On: comfort temperature and cooling. Off: eco temperature, A/C off. Without one the room is always on schedule.",
           "temperature_sensor": "Optional. Radiators reading higher than this sensor are corrected. Without it the radiators' own readings are used.",
           "humidity_sensor": "Optional. Without it the radiators' own readings are used.",
-          "manual_policy": "What happens when someone changes temperature on a remote or thermostat, or turns a device on or off. Manual control: that device is left alone until the next schedule change, a change of season, presence, In use or Prepare house, or Resume automatic.",
+          "manual_policy": "What happens when someone changes temperature on a remote or thermostat, or turns a device on or off. Manual control: that device is left alone until the next schedule change, a change of season, Presence or In use, or Resume automatic.",
           "manual_cool_min": "Example: 22 °C stops the A/C being set to 18 °C."
         }
       },
@@ -87,8 +83,6 @@
         "data": {
           "outdoor_entity": "Outdoor temperature sensor",
           "reference_entity": "Reference room temperature sensor",
-          "at_home_entity": "At home entity",
-          "prepare_entity": "Prepare house entity",
           "heat_pump_entity": "Heat pump",
           "hot_water_entity": "Hot water",
           "notify_services": "Notify services"
@@ -97,7 +91,7 @@
           "outdoor_entity": "The HVAC season is computed from it with the season temperatures on the House device. Replaces the HVAC season entity of versions before 0.4.",
           "reference_entity": "Optional. An indoor temperature that can force heating or cooling.",
           "heat_pump_entity": "Optional. Set to heat while any room or bathroom has radiators set to heat, and off otherwise. A climate entity is switched with its HVAC mode (heat / off).",
-          "hot_water_entity": "Optional. On at the hot water temperature (House device) while someone is home or Prepare house is on, off otherwise.",
+          "hot_water_entity": "Optional. On at the hot water temperature (House device) while Presence is Home or Arriving, off while Away.",
           "notify_services": "Told when an A/C does not switch mode: a notify action such as mobile_app_my_phone, or a notify entity such as notify.my_group."
         }
       },
@@ -122,7 +116,7 @@
           "room_floor": "The room's own floor heating thermostat: on during a boost that uses floor heating, or while the room heats with its Floor heating switch on.",
           "floor_thermostat": "Set to the highest radiator setpoint of all rooms on the same thermostat.",
           "schedule": "On: comfort temperature and cooling. Off: eco temperature, A/C off.",
-          "manual_policy": "What happens when someone changes temperature on a remote or thermostat, or turns a device on or off. Manual control: that device is left alone until the next schedule change, a change of season, presence, In use or Prepare house, or Resume automatic.",
+          "manual_policy": "What happens when someone changes temperature on a remote or thermostat, or turns a device on or off. Manual control: that device is left alone until the next schedule change, a change of season, Presence or In use, or Resume automatic.",
           "manual_cool_min": "Example: 22 °C stops the A/C being set to 18 °C."
         }
       },
@@ -204,6 +198,14 @@
           "coolers": "A/C in heat mode",
           "floor": "Floor heating",
           "coolers_floor": "A/C and floor heating"
+        }
+      },
+      "presence": {
+        "name": "Presence",
+        "state": {
+          "away": "Away",
+          "arriving": "Arriving (prepare house)",
+          "home": "Home"
         }
       }
     }

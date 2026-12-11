@@ -24,11 +24,21 @@ Then go to **Settings → Devices & services → Add integration → Room Climat
 |---|---|---|
 | Outdoor temperature sensor | `sensor.outdoor_temperature` | the HVAC season is computed from it (see [HVAC season](#hvac-season)) |
 | Reference room temperature sensor | `sensor.living_room_temperature` | optional; an indoor temperature that can force heating or cooling |
-| At home entity | `input_boolean.at_home` | off: nobody is home |
-| Prepare house entity | `input_boolean.prepare_house` | optional; pre-heat or pre-cool before arrival |
 | Heat pump | `climate.heat_pump` | optional; heating while any radiator should heat, off otherwise (see [Heat pump](#heat-pump)) |
-| Hot water | `water_heater.hot_water` | optional; on at the hot water temperature while someone is home or *Prepare house* is on, off otherwise (see [Hot water](#hot-water)) |
+| Hot water | `water_heater.hot_water` | optional; on at the hot water temperature while Presence is *Home* or *Arriving*, off while *Away* (see [Hot water](#hot-water)) |
 | Notify services | `mobile_app_my_phone` or `notify.my_group` | optional; told when an A/C does not switch mode. A notify action (mobile app) or a notify entity (e.g. a notify group helper) |
+
+### Presence
+
+The House device has a **Presence** select (`select.<house>_presence`), the only presence input Room Climate reads:
+
+| Option | Meaning |
+|---|---|
+| **Home** | someone is home: rooms heat and cool on their schedules, hot water on |
+| **Arriving** (prepare house) | nobody is home yet, but someone is on the way: rooms in use pre-heat (or pre-cool in the cooling season), hot water on, heat pump on the home curve |
+| **Away** | nobody is home: rooms keep the frost protection temperature (or are off), hot water off, heat pump on the away curve |
+
+Set it from a dashboard or from your presence automations (`select.select_option`), e.g. *Home* when someone enters the home zone and *Away* when the zone has been empty for a while. It is kept across restarts; a new House starts at *Home*. Before 2.0 presence came from an *At home* and a *Prepare house* entity; the first start after the upgrade takes the value from them once (at home → *Home*, else prepare house on → *Arriving*, else *Away*) and they are not read after that.
 
 ### Room (once per room)
 
@@ -78,9 +88,9 @@ Houses set up before 0.4 read the season from an *HVAC season entity* until an o
 | HVAC season | Room in use | Room not in use |
 |---|---|---|
 | **Heating** | heats: comfort temperature on schedule, eco temperature off schedule; A/C off | frost protection |
-| **Frost protection** | frost protection; **pre-heat temperature** while *Prepare house* is on | frost protection |
-| **Comfort**, nobody home in heating weather, *Prepare house* on | **pre-heat temperature** | off |
-| **Cooling** | A/C cools to the cooling temperature on schedule, off outside it. Needs someone home or *Prepare house* on. Radiators off. | off |
+| **Frost protection** | frost protection; **pre-heat temperature** while Presence is *Arriving* | frost protection |
+| **Comfort**, Presence *Arriving* in heating weather | **pre-heat temperature** | off |
+| **Cooling** | A/C cools to the cooling temperature on schedule, off outside it. Needs Presence *Home* or *Arriving*. Radiators off. | off |
 | **Comfort** | off | off |
 | not known yet (outdoor sensor never read), or no House set up | devices held as they are (status *waiting*) | same |
 
@@ -161,13 +171,13 @@ Room Climate keeps the House's heat pump **heating while any radiator should hea
 
 **Weather compensation** (optional, a `climate` heat pump and an outdoor sensor): while it heats, the heat pump's setpoint, its outlet (flow) water temperature, follows the outdoor temperature. Set *Heat pump outlet at 0 °C* and *Heat pump outlet at 15 °C* on the House device: between 0 and 15 °C outside the setpoint is on the straight line between the two, below 0 °C and above 15 °C it stays at the nearer one. It is kept within the heat pump's own limits, rounded to its temperature step, and changed only once the line has moved more than ¾ of a step, so the heat pump (and LG's cloud) isn't sent a new setpoint every minute. Without an outdoor reading the last setpoint is kept. Both numbers at 0 (the default) means no weather compensation: the heat pump keeps its own setpoint. The setpoint in use is the `heat_pump_setpoint` attribute of the House *Season* sensor.
 
-**Away curve** (optional): while nobody is home and *Prepare house* is off, rooms only keep the *Frost protection temperature*, so the heat pump needs much less. Set *Heat pump outlet away at 0 °C* and *Heat pump outlet away at 15 °C* on the House device and the setpoint follows that lower line instead, the same way (flat beyond the points, limits, step, ¾-step rule). It switches back to the home curve as soon as someone is home or *Prepare house* is turned on (warming up for arrival uses the home curve). Both at 0 (the default): the home curve is used when away too. The away curve needs the home curve to be set. The `heat_pump_curve` attribute of the *Season* sensor shows which curve is in use (`home` or `away`).
+**Away curve** (optional): while Presence is *Away*, rooms only keep the *Frost protection temperature*, so the heat pump needs much less. Set *Heat pump outlet away at 0 °C* and *Heat pump outlet away at 15 °C* on the House device and the setpoint follows that lower line instead, the same way (flat beyond the points, limits, step, ¾-step rule). It switches back to the home curve as soon as Presence is *Home* or *Arriving* (warming up for arrival uses the home curve). Both at 0 (the default): the home curve is used when away too. The away curve needs the home curve to be set. The `heat_pump_curve` attribute of the *Season* sensor shows which curve is in use (`home` or `away`).
 
 Like the A/Cs, each command is sent once and given the **Heat pump response time** (House device, default 5 min) to show up in the heat pump's state, then sent again; after a second miss the notify services are told once. A change made by hand the other way is undone.
 
 ### Hot water
 
-The House's hot water (a `water_heater`, a `climate` entity such as a template over the heat pump's hot water switch and target, which gets `hvac_mode` heat/off, or a switch) is **on** at the *Hot water temperature* (House device, default 45 °C) while someone is home or *Prepare house* is on, so the water is warm on arrival, and **off** while nobody is home, all year round. It is switched on first and given the temperature once it reports on, and checked like the heat pump: same *Heat pump response time*, re-sent, one notification after two misses, changes by hand undone.
+The House's hot water (a `water_heater`, a `climate` entity such as a template over the heat pump's hot water switch and target, which gets `hvac_mode` heat/off, or a switch) is **on** at the *Hot water temperature* (House device, default 45 °C) while Presence is *Home* or *Arriving*, so the water is warm on arrival, and **off** while it is *Away*, all year round. It is switched on first and given the temperature once it reports on, and checked like the heat pump: same *Heat pump response time*, re-sent, one notification after two misses, changes by hand undone.
 
 ### Cloud command queue
 
@@ -207,7 +217,7 @@ The switch keeps its state across restarts.
 
 - **Follow:** a setpoint changed on a remote or radiator becomes the room's target, clamped to the configured limits (the A/C set to 18 °C becomes 22 °C), and is applied to all devices of the room. A radiator's correction and its push are taken off first: turning a radiator showing 23 °C up to 24 °C raises the room target by 1 °C (and the push then follows the new difference). A radiator that only took over another radiator's setpoint (Tado syncing a room) is not a manual change. The manual target is dropped at the next period change: schedule on ↔ off, a bathroom schedule change, season, presence, in use or override changes, or any setting change on the device. A device turned off by hand stays off until the next period change.
 - **Block:** the planned temperature is restored straight away, and a device switched off by hand is switched back on. Choose it per room under **Configure → Manual changes** to keep a room out of manual mode entirely.
-- **Manual control:** a device someone changes by hand (setpoint, or switched on or off with its own controls or remote) is left exactly as they set it: Room Climate sends it nothing until the next period change (room schedule on ↔ off; season, presence, *In use*, *Prepare house* or override changes) or until *Resume automatic* is pressed (a setting change on the room device also ends it). The room's other devices stay automatic. Bathroom devices follow the bathroom schedule instead of the room's, so the bathroom and the room go to manual control separately. Status shows **Manual control**, and the *Target temperature* sensor lists the devices in its `manual_control` attribute. A radiator or A/C switched on by hand counts for the pump thermostat and the heat pump with its own setpoint. In a Tado room the heads copy each other's setpoint, so both heads usually go to manual control together.
+- **Manual control:** a device someone changes by hand (setpoint, or switched on or off with its own controls or remote) is left exactly as they set it: Room Climate sends it nothing until the next period change (room schedule on ↔ off; season, Presence, *In use* or override changes) or until *Resume automatic* is pressed (a setting change on the room device also ends it). The room's other devices stay automatic. Bathroom devices follow the bathroom schedule instead of the room's, so the bathroom and the room go to manual control separately. Status shows **Manual control**, and the *Target temperature* sensor lists the devices in its `manual_control` attribute. A radiator or A/C switched on by hand counts for the pump thermostat and the heat pump with its own setpoint. In a Tado room the heads copy each other's setpoint, so both heads usually go to manual control together.
 - **Resume automatic** (button on the room device): drops manual targets in the room and its bathroom, switches devices turned off by hand back on, ends an override and the bathroom's *Heating on*. The room follows its schedule again at once.
 - **Wrong mode** (A/C switched to cool during heating, or turned on when it should be off) is always reverted.
 
@@ -217,6 +227,7 @@ Commands sent by the integration carry their own context and devices get a 45 s 
 
 **House device**
 - *Season* sensor (`heating`, `cooling`, `comfort`, `frost_protection`, `waiting`); attributes show the outdoor and reference temperatures, the next season and since when, pre-heat, presence, prepare house and each floor thermostat's setpoint.
+- *Presence* select (`away`, `arriving`, `home`, see [Presence](#presence)).
 - *Automatic control* switch (see [Automatic control](#automatic-control)).
 - *Debug log file* switch (see [Logging](#logging)).
 - *Frost protection temperature* (12 °C, what rooms keep in frost protection, and the lowest any room with a temperature sensor is allowed to fall to), *Frost protection hysteresis* (0.5 °C, Configuration), *Pre-heat temperature* (18 °C, for every room that has no pre-heat temperature of its own), *Drying humidity threshold* (65 %), *Drying hysteresis* (5 %).

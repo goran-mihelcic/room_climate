@@ -12,6 +12,8 @@ TYPE_HOUSE: Final = "house"
 TYPE_ROOM: Final = "room"
 
 # ---- House options ------------------------------------------------------
+# Before 2.0 presence came from these two entities; now from the House Presence select.
+# Still read once, for its first value after the upgrade.
 CONF_AT_HOME: Final = "at_home_entity"
 CONF_OUTDOOR: Final = "outdoor_entity"  # outdoor temperature: the season is computed from it
 CONF_REFERENCE: Final = "reference_entity"  # indoor temperature that can force heat/cool
@@ -86,6 +88,12 @@ SEASON_MAP: Final = {
     "frost_protection": SEASON_FROST,
     "comfort": SEASON_COMFORT,
 }
+
+# House Presence select (from 2.0)
+PRESENCE_AWAY: Final = "away"
+PRESENCE_ARRIVING: Final = "arriving"  # pre-heat / pre-cool before arrival
+PRESENCE_HOME: Final = "home"
+PRESENCE_OPTIONS: Final = [PRESENCE_AWAY, PRESENCE_ARRIVING, PRESENCE_HOME]
 
 ON_STATES: Final = {"on", "home", "true"}
 AWAY_STATES: Final = {"off", "not_home", "away", "false"}

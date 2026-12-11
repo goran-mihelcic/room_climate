@@ -44,6 +44,10 @@ from .const import (
     HOT_WATER_NUMBERS,
     HOUSE_NUMBERS,
     ON_STATES,
+    PRESENCE_ARRIVING,
+    PRESENCE_AWAY,
+    PRESENCE_HOME,
+    PRESENCE_OPTIONS,
     SEASON_COMFORT,
     SEASON_COOL,
     SEASON_FROST,
@@ -94,6 +98,7 @@ class HouseController:
         self.entry = entry
         self.values: dict[str, Any] = {k: v[4] for k, v in HOUSE_NUMBERS.items()}
         self.values["automatic"] = True  # Automatic control switch
+        self.values["presence"] = None  # Presence select; None until restored or set
         if entry.options.get(CONF_HEAT_PUMP) or entry.options.get(CONF_HOT_WATER):
             self.values.update({k: v[4] for k, v in HEAT_PUMP_NUMBERS.items()})
         if entry.options.get(CONF_HOT_WATER):
@@ -143,7 +148,7 @@ class HouseController:
         data = get_data(self.hass)
         data.house = self
         opts = self.entry.options
-        inputs = (CONF_AT_HOME, CONF_SEASON, CONF_PREPARE, CONF_OUTDOOR, CONF_REFERENCE)
+        inputs = (CONF_SEASON, CONF_OUTDOOR, CONF_REFERENCE)
         watched = [opts[k] for k in inputs if opts.get(k)]
 
         @callback
@@ -172,6 +177,14 @@ class HouseController:
         @callback
         def _started(_hass: HomeAssistant) -> None:
             self._running = True
+            if self.values["presence"] not in PRESENCE_OPTIONS:
+                # First start after the upgrade to 2.0: carry on from the old entities.
+                self.values["presence"] = self._legacy_presence()
+                _LOGGER.info(
+                    "%s: Presence starts as %s (from the At home / Prepare house entities)",
+                    self.entry.title,
+                    self.values["presence"],
+                )
             self.entry.async_on_unload(
                 async_track_state_change_event(self.hass, watched, _inputs_changed)
             )
@@ -585,20 +598,42 @@ class HouseController:
             _LOGGER.warning("%s: unknown HVAC season '%s'", self.entry.title, state.state)
         return season
 
+    @property
+    def presence(self) -> str:
+        """The House Presence select: away, arriving (prepare the house) or home."""
+        value = self.values.get("presence")
+        return value if value in PRESENCE_OPTIONS else self._legacy_presence()
+
+    @callback
+    def set_presence(self, value: str) -> None:
+        if value not in PRESENCE_OPTIONS or value == self.values.get("presence"):
+            return
+        _LOGGER.info("%s: Presence %s -> %s", self.entry.title, self.presence, value)
+        self.values["presence"] = value
+        self.settings_changed()
+
+    def _legacy_presence(self) -> str:
+        """Presence from the At home / Prepare house entities of versions before 2.0,
+        only until the select has a value of its own. Home while unknown."""
+        opts = self.entry.options
+        home_id, prepare_id = opts.get(CONF_AT_HOME), opts.get(CONF_PREPARE)
+        home = self.hass.states.get(home_id) if home_id else None
+        if home is None or home.state.lower() not in AWAY_STATES:
+            return PRESENCE_HOME
+        prepare = self.hass.states.get(prepare_id) if prepare_id else None
+        if prepare is not None and prepare.state.lower() in ON_STATES:
+            return PRESENCE_ARRIVING
+        return PRESENCE_AWAY
+
     def read_at_home(self) -> bool:
-        entity_id = self.entry.options.get(CONF_AT_HOME)
-        state = self.hass.states.get(entity_id) if entity_id else None
-        if state is None:
-            return True
-        return state.state.lower() not in AWAY_STATES  # unknown/unavailable -> assume home
+        return self.presence == PRESENCE_HOME
 
     def read_prepare(self) -> bool:
-        entity_id = self.entry.options.get(CONF_PREPARE)
-        state = self.hass.states.get(entity_id) if entity_id else None
-        return state is not None and state.state.lower() in ON_STATES
+        return self.presence == PRESENCE_ARRIVING
 
     def attributes(self) -> dict[str, Any]:
         common = {
+            "presence": self.presence,
             "at_home": self.read_at_home(),
             "prepare_house": self.read_prepare(),
             "floor_thermostats": dict(self.pump_targets),

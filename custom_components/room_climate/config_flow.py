@@ -11,7 +11,6 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector as sel
 
 from .const import (
-    CONF_AT_HOME,
     CONF_BATH_FLOOR,
     CONF_BATH_HEATERS,
     CONF_BATH_SCHEDULE,
@@ -30,7 +29,6 @@ from .const import (
     CONF_MANUAL_POLICY,
     CONF_NOTIFY,
     CONF_OUTDOOR,
-    CONF_PREPARE,
     CONF_REFERENCE,
     CONF_ROOM_FLOOR,
     CONF_SCHEDULE,
@@ -76,8 +74,6 @@ HOUSE_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_OUTDOOR): _entity("sensor", "temperature"),
         vol.Optional(CONF_REFERENCE): _entity("sensor", "temperature"),
-        vol.Required(CONF_AT_HOME): _entity(["input_boolean", "binary_sensor", "person", "group"]),
-        vol.Optional(CONF_PREPARE): _entity(["input_boolean", "binary_sensor"]),
         vol.Optional(CONF_HEAT_PUMP): _entity(
             ["switch", "input_boolean", "climate", "water_heater"]
         ),

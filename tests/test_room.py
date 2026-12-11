@@ -51,16 +51,12 @@ HOT_WATER = "water_heater.hot_water"
 # they set the season directly; the computed season has its own tests below.
 HOUSE_OPTIONS = {
     "season_entity": SEASON,
-    "at_home_entity": AT_HOME,
-    "prepare_entity": PREPARE,
     "notify_services": ["mobile_app_phone"],
 }
 # What the House setup form asks for now: the season is computed.
 HOUSE_FORM = {
     "outdoor_entity": OUTDOOR,
     "reference_entity": REFERENCE,
-    "at_home_entity": AT_HOME,
-    "prepare_entity": PREPARE,
     "heat_pump_entity": HEAT_PUMP,
     "notify_services": ["mobile_app_phone"],
 }
@@ -125,8 +121,6 @@ async def house(hass: HomeAssistant, freezer, request, monkeypatch):
         fan_mode="low",
     )
     hass.states.async_set(SEASON, "Heating")
-    hass.states.async_set(AT_HOME, "on")
-    hass.states.async_set(PREPARE, "off")
     hass.states.async_set(SCHEDULE, "on")
     hass.states.async_set(BATH_SCHEDULE, "off")
     hass.states.async_set(TEMP, "20.5", {"device_class": "temperature"})
@@ -277,6 +271,19 @@ async def _set(hass, freezer, entity_id, state=None, **attrs):
 async def _service(hass, freezer, domain, service, entity_id, **data):
     await hass.services.async_call(domain, service, {"entity_id": entity_id, **data}, blocking=True)
     await _settle(hass, freezer)
+
+
+PRESENCE = "select.house_presence"
+
+
+async def _presence(hass, freezer, option: str) -> None:
+    """The House Presence select: away, arriving or home."""
+    await _service(hass, freezer, "select", "select_option", PRESENCE, option=option)
+
+
+def _restore_presence(hass, option: str) -> None:
+    """Presence as it was before a restart (call before setting up the House)."""
+    mock_restore_cache_with_extra_data(hass, [(State(PRESENCE, option), {})])
 
 
 def _st(hass, entity_id):
@@ -552,9 +559,66 @@ async def test_room_not_in_use_holds_frost(hass, house, freezer) -> None:
 
 async def test_heating_but_nobody_home_is_frost(hass, house, freezer) -> None:
     await _setup(hass, freezer)
-    await _set(hass, freezer, AT_HOME, "off")
+    await _presence(hass, freezer, "away")
     assert _st(hass, TRV_LR) == ("heat", 12.0)
     assert _status(hass) == "frost_protection"
+
+
+async def test_presence_select(hass, house, freezer) -> None:
+    await _setup(hass, freezer)
+    st = hass.states.get(PRESENCE)
+    assert st.state == "home"  # a new House starts at home
+    assert st.attributes["options"] == ["away", "arriving", "home"]
+    season = hass.states.get("sensor.house_season").attributes
+    assert (season["presence"], season["at_home"], season["prepare_house"]) == (
+        "home",
+        True,
+        False,
+    )
+
+    await _presence(hass, freezer, "arriving")  # never "home and preparing" at once
+    season = hass.states.get("sensor.house_season").attributes
+    assert (season["presence"], season["at_home"], season["prepare_house"]) == (
+        "arriving",
+        False,
+        True,
+    )
+    assert _attr(hass, "at_home") is False
+    assert _attr(hass, "prepare_house") is True
+
+
+async def test_presence_is_kept_across_a_restart(hass, house, freezer) -> None:
+    _restore_presence(hass, "arriving")
+    await _setup(hass, freezer)
+    assert hass.states.get(PRESENCE).state == "arriving"
+
+
+@pytest.mark.parametrize(
+    ("at_home", "prepare", "expected"),
+    [
+        ("on", "on", "home"),
+        ("off", "on", "arriving"),
+        ("off", "off", "away"),
+        ("unavailable", "off", "home"),  # unknown: home, as before
+    ],
+)
+async def test_presence_starts_from_the_old_entities(
+    hass, house, freezer, at_home, prepare, expected
+) -> None:
+    """Upgrade to 2.0: the first Presence comes from the At home / Prepare house entities,
+    which are not read after that."""
+    hass.states.async_set(AT_HOME, at_home)
+    hass.states.async_set(PREPARE, prepare)
+    legacy = {**HOUSE_OPTIONS, "at_home_entity": AT_HOME, "prepare_entity": PREPARE}
+    await _add(hass, "House", "house", legacy)
+    await _add(hass, "Living Room", "room", ROOM_OPTIONS)
+    await _settle(hass, freezer)
+    assert hass.states.get(PRESENCE).state == expected
+
+    hass.states.async_set(AT_HOME, "off" if at_home == "on" else "on")
+    hass.states.async_set(PREPARE, "off" if prepare == "on" else "on")
+    await _settle(hass, freezer)
+    assert hass.states.get(PRESENCE).state == expected
 
 
 async def test_floor_thermostat_takes_highest_radiator_of_all_rooms(hass, house, freezer) -> None:
@@ -1061,13 +1125,13 @@ async def test_manual_raise_far_above_room_triggers_boost(hass, house, freezer) 
 
 async def test_frost_season_and_prepare_house(hass, house, freezer) -> None:
     hass.states.async_set(SEASON, "Frost protection")
-    hass.states.async_set(AT_HOME, "off")
+    _restore_presence(hass, "away")
     await _setup(hass, freezer)
     for e in (TRV_LR, TRV_DIN, BATH_TRV):
         assert _st(hass, e) == ("heat", 12.0)
     assert _st(hass, THERMO) == ("heat", 12.0)
 
-    await _set(hass, freezer, PREPARE, "on")
+    await _presence(hass, freezer, "arriving")
     for e in (TRV_LR, TRV_DIN, BATH_TRV):
         assert _st(hass, e) == ("heat", 18.0)
     assert _status(hass) == "preheat"
@@ -1156,7 +1220,7 @@ async def test_no_frost_limit_shown_without_room_sensor(hass, house, freezer) ->
 async def test_room_below_frost_temperature_heats_in_comfort(hass, house, freezer) -> None:
     for e in (TRV_LR, TRV_DIN):
         _climate(hass, e, "off", 15, current_temperature=10)  # no correction
-    hass.states.async_set(AT_HOME, "off")
+    _restore_presence(hass, "away")
     await _setup(hass, freezer)
     await _set(hass, freezer, SEASON, "Comfort")
     assert _st(hass, TRV_LR)[0] == "off"
@@ -1212,7 +1276,7 @@ async def test_room_below_frost_temperature_radiators_pushed(hass, house, freeze
     for e in (TRV_LR, TRV_DIN):
         _climate(hass, e, "off", 15, current_temperature=10)
     hass.states.async_set(SEASON, "Comfort")
-    hass.states.async_set(AT_HOME, "off")
+    _restore_presence(hass, "away")
     hass.states.async_set(TEMP, "11.1")
     await _setup(hass, freezer)
     assert _st(hass, TRV_LR) == ("heat", 14.0)  # 12 + 2 × 0.9 rounded up
@@ -1220,7 +1284,7 @@ async def test_room_below_frost_temperature_radiators_pushed(hass, house, freeze
 
 async def test_no_frost_guard_in_cooling_season(hass, house, freezer) -> None:
     hass.states.async_set(SEASON, "Cooling")
-    hass.states.async_set(AT_HOME, "off")
+    _restore_presence(hass, "away")
     hass.states.async_set(TEMP, "10")
     await _setup(hass, freezer)
     assert _st(hass, TRV_LR)[0] == "off"
@@ -1416,18 +1480,18 @@ async def test_nobody_home_in_heating_weather_turns_everything_off(hass, house, 
     await _setup_computed(hass, freezer)
     assert _st(hass, THERMO) == ("heat", 24.0)
     # leaving home acts at once, without the season change delay
-    await _set(hass, freezer, AT_HOME, "off")
+    await _presence(hass, freezer, "away")
     assert _season(hass).state == "comfort"
     for e in (TRV_LR, TRV_DIN, BATH_TRV, FLOOR, THERMO):
         assert _st(hass, e)[0] == "off"
     # and coming home too
-    await _set(hass, freezer, AT_HOME, "on")
+    await _presence(hass, freezer, "home")
     assert _season(hass).state == "heating"
     assert _st(hass, TRV_LR) == ("heat", 21.0)
 
 
 async def test_frost_season_when_away_and_freezing(hass, house, freezer) -> None:
-    hass.states.async_set(AT_HOME, "off")
+    _restore_presence(hass, "away")
     hass.states.async_set(OUTDOOR, "4", {"device_class": "temperature"})
     await _setup_computed(hass, freezer)
     assert _season(hass).state == "frost_protection"
@@ -1439,13 +1503,13 @@ async def test_frost_season_when_away_and_freezing(hass, house, freezer) -> None
 
 
 async def test_prepare_house_preheats_when_away_in_heating_weather(hass, house, freezer) -> None:
-    hass.states.async_set(AT_HOME, "off")
+    _restore_presence(hass, "away")
     await _setup_computed(hass, freezer)
     assert _season(hass).state == "comfort"
     assert _st(hass, TRV_LR)[0] == "off"
     assert hass.states.get(HEAT_PUMP).state == "off"
 
-    await _set(hass, freezer, PREPARE, "on")
+    await _presence(hass, freezer, "arriving")
     assert _season(hass).attributes["preheat"] is True
     assert _st(hass, TRV_LR) == ("heat", 18.0)
     assert _status(hass) == "preheat"
@@ -1608,9 +1672,9 @@ async def test_hot_water_on_while_home_or_preparing(hass, house, freezer) -> Non
     )
     assert hass.states.get(HOT_WATER).attributes["temperature"] == 50.0
 
-    await _set(hass, freezer, AT_HOME, "off")  # nobody home: off, in any season
+    await _presence(hass, freezer, "away")  # nobody home: off, in any season
     assert hass.states.get(HOT_WATER).state == "off"
-    await _set(hass, freezer, PREPARE, "on")  # coming home: pre-heat the water
+    await _presence(hass, freezer, "arriving")  # coming home: pre-heat the water
     assert hass.states.get(HOT_WATER).state == "heat_pump"
 
 
@@ -1622,7 +1686,7 @@ async def test_climate_hot_water_set_to_heat_and_off(hass, house, freezer) -> No
     st = hass.states.get("climate.hot_water")
     assert (st.state, st.attributes["temperature"]) == ("heat", 45.0)
 
-    await _set(hass, freezer, AT_HOME, "off")  # nobody home: off
+    await _presence(hass, freezer, "away")  # nobody home: off
     assert hass.states.get("climate.hot_water").state == "off"
     calls = [n for n, d in house.calls if d.get("entity_id") == "climate.hot_water"]
     assert calls == ["set_hvac_mode", "set_temperature", "set_hvac_mode"]
@@ -1749,10 +1813,10 @@ async def test_cooling_needs_room_in_use_and_someone_home(hass, house, freezer) 
     await _service(hass, freezer, "switch", "turn_off", "switch.living_room_in_use")
     assert _st(hass, AC)[0] == "off"
     await _service(hass, freezer, "switch", "turn_on", "switch.living_room_in_use")
-    await _set(hass, freezer, AT_HOME, "off")
+    await _presence(hass, freezer, "away")
     assert _st(hass, AC)[0] == "off"
     # pre-cool before arrival
-    await _set(hass, freezer, PREPARE, "on")
+    await _presence(hass, freezer, "arriving")
     assert _st(hass, AC) == ("cool", 25.0)
 
 
@@ -1913,9 +1977,9 @@ async def test_thermostat_shows_the_room(hass, house, freezer) -> None:
     await _set(hass, freezer, HUMIDITY, "80")  # drying with the A/C
     assert hass.states.get(THERMOSTAT).state == "dry"
 
-    await _set(hass, freezer, AT_HOME, "off")
+    await _presence(hass, freezer, "away")
     await _set(hass, freezer, SEASON, "Cooling")
-    await _set(hass, freezer, AT_HOME, "on")
+    await _presence(hass, freezer, "home")
     st = hass.states.get(THERMOSTAT)
     assert (st.state, st.attributes["temperature"]) == ("cool", 25.0)
     assert (st.attributes["min_temp"], st.attributes["max_temp"]) == (22.0, 28.0)
@@ -2011,7 +2075,7 @@ async def test_automatic_control_off_leaves_heat_pump_and_hot_water(hass, house,
     assert hass.states.get(HOT_WATER).state == "heat_pump"
     await _service(hass, freezer, "switch", "turn_off", AUTOMATIC)
 
-    await _set(hass, freezer, AT_HOME, "off")  # would switch hot water and heating off
+    await _presence(hass, freezer, "away")  # would switch hot water and heating off
     await _later(hass, freezer, 61)
     assert hass.states.get(HEAT_PUMP).state == "on"
     assert hass.states.get(HOT_WATER).state == "heat_pump"
@@ -2291,7 +2355,7 @@ async def test_heat_pump_outlet_away_curve(hass, house, freezer) -> None:
     await _outdoor(hass, freezer, 4)  # home curve: 25.87
     assert _st(hass, "climate.heat_pump") == ("heat", 26.0)
 
-    await _set(hass, freezer, AT_HOME, "off")  # 4 °C outside, nobody home: frost protection
+    await _presence(hass, freezer, "away")  # 4 °C outside, nobody home: frost protection
     assert _season(hass).state == "frost_protection"
     assert _st(hass, TRV_LR) == ("heat", 12.0)
     # no away curve set: the home curve goes on
@@ -2305,11 +2369,11 @@ async def test_heat_pump_outlet_away_curve(hass, house, freezer) -> None:
     assert _season(hass).attributes["heat_pump_curve"] == "away"
     assert _season(hass).attributes["heat_pump_setpoint"] == 17.0
 
-    await _set(hass, freezer, PREPARE, "on")  # warming up for arrival: the home curve
+    await _presence(hass, freezer, "arriving")  # warming up for arrival: the home curve
     assert _st(hass, "climate.heat_pump") == ("heat", 26.0)
-    await _set(hass, freezer, PREPARE, "off")
+    await _presence(hass, freezer, "away")
     assert _st(hass, "climate.heat_pump") == ("heat", 17.0)
-    await _set(hass, freezer, AT_HOME, "on")
+    await _presence(hass, freezer, "home")
     assert _season(hass).state == "heating"
     assert _st(hass, "climate.heat_pump") == ("heat", 26.0)
     assert _season(hass).attributes["heat_pump_curve"] == "home"
