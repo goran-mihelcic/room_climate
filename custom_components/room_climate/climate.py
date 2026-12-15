@@ -56,7 +56,6 @@ async def async_setup_entry(
 class RoomThermostat(RoomClimateMixin, ClimateEntity):
     """The room as one thermostat (named after the room device)."""
 
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 0.5
     _attr_precision = 0.1
 
@@ -108,7 +107,11 @@ class RoomThermostat(RoomClimateMixin, ClimateEntity):
         return ClimateEntityFeature.TARGET_TEMPERATURE
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_temperature_unit(self) -> str:
+        return UnitOfTemperature.CELSIUS
+
+    @property
+    def native_current_temperature(self) -> float | None:
         return self._ctl.room_temperature
 
     @property
@@ -116,8 +119,15 @@ class RoomThermostat(RoomClimateMixin, ClimateEntity):
         return self._ctl.humidity
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         return self._ctl.room_target
+
+    if not hasattr(ClimateEntity, "native_temperature_unit"):
+        # Home Assistant before 2026.11 reads the names without native_; from 2026.11
+        # providing those is deprecated, and stops working in 2027.11.
+        temperature_unit = native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     def min_temp(self) -> float:

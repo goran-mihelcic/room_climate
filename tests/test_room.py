@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 from homeassistant import config_entries
+from homeassistant.components.climate import ClimateEntity
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, State
 from homeassistant.data_entry_flow import FlowResultType
@@ -24,6 +25,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.room_climate import command_queue, const
 from custom_components.room_climate import controller as ctl_mod
+from custom_components.room_climate.climate import RoomThermostat
 from custom_components.room_climate.const import DOMAIN
 
 TRV_LR = "climate.smart_radiator_thermostat_lr"
@@ -406,6 +408,12 @@ async def test_devices_are_registered(hass: HomeAssistant, house, freezer) -> No
     entities = er.async_get(hass)
     assert entities.async_get("switch.living_room_in_use").device_id == room.id
     assert entities.async_get("sensor.living_room_bathroom_status").device_id == bath.id
+
+
+async def test_device_info_is_not_used_as_a_dict(hass: HomeAssistant, house, freezer, caplog):
+    """HA 2026.12 reports it (`DeviceInfo.keys()`, ...); it stops working in 2027.12."""
+    await _setup(hass, freezer)
+    assert "DeviceInfo" not in caplog.text
 
 
 async def test_old_entry_must_be_re_added(hass: HomeAssistant, house) -> None:
@@ -1983,6 +1991,15 @@ async def test_thermostat_shows_the_room(hass, house, freezer) -> None:
     st = hass.states.get(THERMOSTAT)
     assert (st.state, st.attributes["temperature"]) == ("cool", 25.0)
     assert (st.attributes["min_temp"], st.attributes["max_temp"]) == (22.0, 28.0)
+
+
+def test_thermostat_native_temperature_names() -> None:
+    """HA 2026.11 reads native_*; the old names are only provided to older versions."""
+    old_ha = not hasattr(ClimateEntity, "native_temperature_unit")
+    for prop in ("temperature_unit", "current_temperature", "target_temperature"):
+        assert f"native_{prop}" in vars(RoomThermostat)
+        assert (prop in vars(RoomThermostat)) is old_ha
+    assert "_attr_temperature_unit" not in vars(RoomThermostat)
 
 
 async def test_thermostat_dial_sets_a_manual_target(hass, house, freezer) -> None:

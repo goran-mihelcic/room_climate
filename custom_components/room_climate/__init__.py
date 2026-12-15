@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -43,6 +44,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoomClimateConfigEntry) 
     return True
 
 
+def _device_fields(info: dr.DeviceInfo) -> dict[str, Any]:
+    """DeviceInfo as keyword arguments.
+
+    It is a plain dict in older Home Assistant versions and an object with `as_dict` in
+    newer ones, where using it as a dict is deprecated and stops working in 2027.12.
+    """
+    return info.as_dict() if hasattr(info, "as_dict") else dict(info)
+
+
 def _async_register_devices(
     hass: HomeAssistant, entry: RoomClimateConfigEntry, controller: RoomController | HouseController
 ) -> None:
@@ -53,11 +63,13 @@ def _async_register_devices(
     supported version accepts.
     """
     devices = dr.async_get(hass)
-    main = devices.async_get_or_create(config_entry_id=entry.entry_id, **controller.device_info)
+    main = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, **_device_fields(controller.device_info)
+    )
     bath_id = (DOMAIN, f"{entry.entry_id}_bath")
     if isinstance(controller, RoomController) and controller.has_bathroom:
         bath = devices.async_get_or_create(
-            config_entry_id=entry.entry_id, **controller.bath_device_info
+            config_entry_id=entry.entry_id, **_device_fields(controller.bath_device_info)
         )
         if bath.via_device_id != main.id:
             devices.async_update_device(bath.id, via_device_id=main.id)
