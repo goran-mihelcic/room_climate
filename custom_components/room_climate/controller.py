@@ -61,6 +61,7 @@ from .const import (
     ON_STATES,
     POLICY_FOLLOW,
     POLICY_MANUAL,
+    PRESENCE_AWAY,
     RADIATOR_STEP,
     REGIME_COOL,
     REGIME_FROST,
@@ -217,6 +218,12 @@ class RoomController:
 
     def _house(self) -> HouseController | None:
         return get_data(self.hass).house
+
+    @property
+    def away(self) -> bool:
+        """Presence is away, read live: then no room heats or cools to a target."""
+        house = self._house()
+        return house is not None and house.presence == PRESENCE_AWAY
 
     def _command_pause(self) -> float:
         house = self._house()

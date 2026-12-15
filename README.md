@@ -196,7 +196,7 @@ The bathroom schedule applies only while the room is heating. In frost protectio
 
 ### Override
 
-The *Override* switch applies the override temperature (heating or cooling) for the override duration (0 = until switched off). It survives restarts.
+The *Override* switch applies the override temperature (heating or cooling) for the override duration (0 = until switched off). It survives restarts. It can't be switched on while *Presence* is *Away*: nobody is home, so the room is in frost protection or off and an override would do nothing.
 
 ### Thermostat
 

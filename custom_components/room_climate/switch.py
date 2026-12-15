@@ -9,6 +9,7 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -208,6 +209,14 @@ class OverrideSwitch(TimedSwitch):
 
     def __init__(self, ctl: RoomController) -> None:
         super().__init__(ctl, "override", "Override", "override_minutes")
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        if self._ctl.away:
+            raise ServiceValidationError(
+                f"Nobody is home, so {self._ctl.entry.title} is not heated or cooled to a "
+                "target; Override can't be switched on while Presence is Away"
+            )
+        await super().async_turn_on(**kwargs)
 
 
 class BathHeatingSwitch(TimedSwitch):

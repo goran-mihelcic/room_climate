@@ -2133,6 +2133,34 @@ async def test_override_expires(hass, house, freezer) -> None:
     assert _st(hass, TRV_LR) == ("heat", 21.0)
 
 
+async def test_override_is_refused_while_away(hass, house, freezer) -> None:
+    """Nobody home: frost protection, where an override does nothing."""
+    override = "switch.living_room_override"
+    await _setup(hass, freezer)
+    await _presence(hass, freezer, "away")
+    assert _status(hass) == "frost_protection"
+    for service in ("turn_on", "toggle"):
+        with pytest.raises(ServiceValidationError):
+            await hass.services.async_call(
+                "switch", service, {"entity_id": override}, blocking=True
+            )
+    assert hass.states.get(override).state == "off"
+    await _settle(hass, freezer)
+    assert _st(hass, TRV_LR) == ("heat", 12.0)
+
+    # allowed again at once when somebody is home
+    await _presence(hass, freezer, "home")
+    await _service(hass, freezer, "switch", "turn_on", override)
+    assert _st(hass, TRV_LR) == ("heat", 22.0)
+
+    # one already running is kept when everybody leaves, and can be switched off
+    await _presence(hass, freezer, "away")
+    assert hass.states.get(override).state == "on"
+    assert _st(hass, TRV_LR) == ("heat", 12.0)
+    await _service(hass, freezer, "switch", "turn_off", override)
+    assert hass.states.get(override).state == "off"
+
+
 async def test_own_command_echo_is_not_manual(hass, house, freezer) -> None:
     """A device reporting our command back must never become a manual target."""
     await _setup(hass, freezer)
