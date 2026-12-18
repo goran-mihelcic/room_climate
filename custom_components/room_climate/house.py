@@ -611,6 +611,11 @@ class HouseController:
             return
         _LOGGER.info("%s: Presence %s -> %s", self.entry.title, self.presence, value)
         self.values["presence"] = value
+        if value in (PRESENCE_OUT, PRESENCE_AWAY):
+            # Everybody left: what was set by hand for them ends (manual targets and
+            # control, Override, bathroom Heating on), as with Resume automatic.
+            for room in get_data(self.hass).rooms.values():
+                room.resume_automatic()
         self.settings_changed()
 
     def _legacy_presence(self) -> str:

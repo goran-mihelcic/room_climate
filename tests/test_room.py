@@ -2220,12 +2220,33 @@ async def test_override_is_refused_while_away(hass, house, freezer) -> None:
     await _service(hass, freezer, "switch", "turn_on", override)
     assert _st(hass, TRV_LR) == ("heat", 22.0)
 
-    # one already running is kept when everybody leaves, and can be switched off
+    # one already running ends when everybody leaves
     await _presence(hass, freezer, "away")
-    assert hass.states.get(override).state == "on"
-    assert _st(hass, TRV_LR) == ("heat", 12.0)
-    await _service(hass, freezer, "switch", "turn_off", override)
     assert hass.states.get(override).state == "off"
+    assert _st(hass, TRV_LR) == ("heat", 12.0)
+
+
+@pytest.mark.parametrize("leaving", ["out", "away"])
+async def test_leaving_resumes_automatic(hass, house, freezer, leaving) -> None:
+    """Out or Away: every room drops what was set by hand, as with Resume automatic."""
+    override, bath_on = "switch.living_room_override", "switch.living_room_bathroom_heating_on"
+    await _setup(hass, freezer, manual_policy="manual")
+    await _set(hass, freezer, TRV_LR, temperature=25)  # manual control
+    await _service(hass, freezer, "switch", "turn_on", override)
+    await _service(hass, freezer, "switch", "turn_on", bath_on)
+    await _presence(hass, freezer, leaving)
+    assert hass.states.get(override).state == "off"
+    assert hass.states.get(bath_on).state == "off"
+    assert _attr(hass, "manual_control") == []
+    expected = 19.0 if leaving == "out" else 12.0
+    assert _st(hass, TRV_LR) == ("heat", expected)
+
+    # coming home or arriving leaves them alone
+    await _presence(hass, freezer, "home")
+    await _service(hass, freezer, "switch", "turn_on", override)
+    await _presence(hass, freezer, "arriving")
+    await _presence(hass, freezer, "home")
+    assert hass.states.get(override).state == "on"
 
 
 async def test_own_command_echo_is_not_manual(hass, house, freezer) -> None:

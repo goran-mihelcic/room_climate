@@ -39,7 +39,7 @@ The House device has a **Presence** select (`select.<house>_presence`), the only
 | **Arriving** (prepare house) | nobody is home yet, but someone is on the way: rooms in use pre-heat (or pre-cool in the cooling season), hot water on, heat pump on the home curve |
 | **Away** | nobody is home: rooms keep the frost protection temperature (or are off), hot water off, heat pump on the away curve |
 
-Set it from a dashboard or from your presence automations (`select.select_option`), e.g. *Home* when someone enters the home zone, *Out* when everybody has left and *Away* when the zone has been empty for a while. Changing Presence drops manual targets; switching to or from *Out* also turns the rooms' *Floor heating* switches off. It is kept across restarts; a new House starts at *Home*. Before 2.0 presence came from an *At home* and a *Prepare house* entity; the first start after the upgrade takes the value from them once (at home → *Home*, else prepare house on → *Arriving*, else *Away*) and they are not read after that.
+Set it from a dashboard or from your presence automations (`select.select_option`), e.g. *Home* when someone enters the home zone, *Out* when everybody has left and *Away* when the zone has been empty for a while. Changing Presence drops manual targets; switching to or from *Out* also turns the rooms' *Floor heating* switches off. When it changes to *Out* or *Away* every room goes back to automatic, as with *Resume automatic*: manual targets and manual control end, and *Override* and the bathroom's *Heating on* are switched off. It is kept across restarts; a new House starts at *Home*. Before 2.0 presence came from an *At home* and a *Prepare house* entity; the first start after the upgrade takes the value from them once (at home → *Home*, else prepare house on → *Arriving*, else *Away*) and they are not read after that.
 
 ### Room (once per room)
 
@@ -197,7 +197,7 @@ The bathroom schedule applies only while the room is heating. In frost protectio
 
 ### Override
 
-The *Override* switch applies the override temperature (heating or cooling) for the override duration (0 = until switched off). It survives restarts. It can't be switched on while *Presence* is *Away*: nobody is home, so the room is in frost protection or off and an override would do nothing.
+The *Override* switch applies the override temperature (heating or cooling) for the override duration (0 = until switched off). It survives restarts. It can't be switched on while *Presence* is *Away*: nobody is home, so the room is in frost protection or off and an override would do nothing. A running override ends when Presence changes to *Out* or *Away*.
 
 ### Thermostat
 
