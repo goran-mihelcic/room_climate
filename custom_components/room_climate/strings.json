@@ -205,6 +205,7 @@
         "state": {
           "away": "Away",
           "arriving": "Arriving (prepare house)",
+          "out": "Out (eco)",
           "home": "Home"
         }
       }

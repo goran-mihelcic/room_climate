@@ -572,11 +572,78 @@ async def test_heating_but_nobody_home_is_frost(hass, house, freezer) -> None:
     assert _status(hass) == "frost_protection"
 
 
+async def test_out_heats_to_eco(hass, house, freezer) -> None:
+    """Out for a few hours: every room as outside its schedule, the bathroom too."""
+    hass.states.async_set(BATH_SCHEDULE, "on")
+    await _setup(hass, freezer)
+    assert _st(hass, TRV_LR) == ("heat", 21.0)
+    assert _st(hass, BATH_TRV) == ("heat", 24.0)
+    assert _st(hass, FLOOR)[0] == "heat"
+
+    await _presence(hass, freezer, "out")
+    for e in (TRV_LR, TRV_DIN, BATH_TRV, THERMO):
+        assert _st(hass, e) == ("heat", 19.0)
+    assert _st(hass, FLOOR)[0] == "off"
+    assert _status(hass) == "eco"
+    assert _attr(hass, "out") is True
+    season = hass.states.get("sensor.house_season").attributes
+    assert (season["presence"], season["at_home"], season["out"]) == ("out", True, True)
+
+    # the dial and Override still work while out
+    await _service(hass, freezer, "switch", "turn_on", "switch.living_room_override")
+    assert _st(hass, TRV_LR) == ("heat", 22.0)
+    await _service(hass, freezer, "switch", "turn_off", "switch.living_room_override")
+    await _service(hass, freezer, "climate", "set_temperature", THERMOSTAT, temperature=20.0)
+    assert _st(hass, TRV_LR) == ("heat", 20.0)
+
+    await _presence(hass, freezer, "home")  # back: the schedules again, manual target gone
+    assert _st(hass, TRV_LR) == ("heat", 21.0)
+    assert _st(hass, BATH_TRV) == ("heat", 24.0)
+    assert _status(hass) == "comfort"
+
+
+async def test_out_drops_a_manual_target_and_the_floor_heating_switch(hass, house, freezer) -> None:
+    hass.states.async_set(SCHEDULE, "off")
+    await _setup(hass, freezer, room_floor=ROOM_FLOOR)
+    await _service(hass, freezer, "climate", "set_temperature", THERMOSTAT, temperature=20.0)
+    await _service(hass, freezer, "switch", "turn_on", FLOOR_SWITCH)
+    assert _st(hass, ROOM_FLOOR)[0] == "heat"
+    await _presence(hass, freezer, "out")  # schedule off already: presence still a new period
+    assert _st(hass, TRV_LR) == ("heat", 19.0)
+    assert hass.states.get(FLOOR_SWITCH).state == "off"
+    assert _st(hass, ROOM_FLOOR)[0] == "off"
+
+
+async def test_out_switches_the_ac_off_in_the_cooling_season(hass, house, freezer) -> None:
+    hass.states.async_set(SEASON, "Cooling")
+    await _setup(hass, freezer)
+    assert _st(hass, AC) == ("cool", 25.0)
+    await _presence(hass, freezer, "out")  # as outside the schedule
+    assert _st(hass, AC)[0] == "off"
+    assert _status(hass) == "off"
+    await _presence(hass, freezer, "home")
+    assert _st(hass, AC) == ("cool", 25.0)
+
+
+async def test_out_keeps_the_heating_season_and_hot_water(hass, house, freezer) -> None:
+    _climate(hass, "climate.hot_water", "off", 40, modes=("off", "heat"))
+    await _add(hass, "House", "house", {**HOUSE_FORM, "hot_water_entity": "climate.hot_water"})
+    await _setup(hass, freezer, with_house=False)
+    await _outdoor(hass, freezer, 4)  # cold enough for frost protection if nobody were home
+    assert _season(hass).state == "heating"
+    await _presence(hass, freezer, "out")
+    await _later(hass, freezer, 31 * 60)
+    assert _season(hass).state == "heating"
+    assert hass.states.get("climate.hot_water").state == "heat"
+    assert _st(hass, TRV_LR) == ("heat", 19.0)
+    assert hass.states.get(HEAT_PUMP).state == "on"
+
+
 async def test_presence_select(hass, house, freezer) -> None:
     await _setup(hass, freezer)
     st = hass.states.get(PRESENCE)
     assert st.state == "home"  # a new House starts at home
-    assert st.attributes["options"] == ["away", "arriving", "home"]
+    assert st.attributes["options"] == ["away", "arriving", "out", "home"]
     season = hass.states.get("sensor.house_season").attributes
     assert (season["presence"], season["at_home"], season["prepare_house"]) == (
         "home",

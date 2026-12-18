@@ -93,7 +93,9 @@ SEASON_MAP: Final = {
 PRESENCE_AWAY: Final = "away"
 PRESENCE_ARRIVING: Final = "arriving"  # pre-heat / pre-cool before arrival
 PRESENCE_HOME: Final = "home"
-PRESENCE_OPTIONS: Final = [PRESENCE_AWAY, PRESENCE_ARRIVING, PRESENCE_HOME]
+# Out for a few hours (from 2.2): as home, but every room as if its schedule were off
+PRESENCE_OUT: Final = "out"
+PRESENCE_OPTIONS: Final = [PRESENCE_AWAY, PRESENCE_ARRIVING, PRESENCE_OUT, PRESENCE_HOME]
 
 ON_STATES: Final = {"on", "home", "true"}
 AWAY_STATES: Final = {"off", "not_home", "away", "false"}

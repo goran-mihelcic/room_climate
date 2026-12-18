@@ -48,6 +48,7 @@ from .const import (
     PRESENCE_AWAY,
     PRESENCE_HOME,
     PRESENCE_OPTIONS,
+    PRESENCE_OUT,
     SEASON_COMFORT,
     SEASON_COOL,
     SEASON_FROST,
@@ -626,7 +627,13 @@ class HouseController:
         return PRESENCE_AWAY
 
     def read_at_home(self) -> bool:
-        return self.presence == PRESENCE_HOME
+        """Home or out for a few hours: the season, hot water and heat pump curve stay
+        as at home."""
+        return self.presence in (PRESENCE_HOME, PRESENCE_OUT)
+
+    def read_out(self) -> bool:
+        """Out for a few hours: rooms as if their schedules were off (eco, A/C off)."""
+        return self.presence == PRESENCE_OUT
 
     def read_prepare(self) -> bool:
         return self.presence == PRESENCE_ARRIVING
@@ -635,6 +642,7 @@ class HouseController:
         common = {
             "presence": self.presence,
             "at_home": self.read_at_home(),
+            "out": self.read_out(),
             "prepare_house": self.read_prepare(),
             "floor_thermostats": dict(self.pump_targets),
             "heat_pump_setpoint": self._kept[CONF_HEAT_PUMP].temp,

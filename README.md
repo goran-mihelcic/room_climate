@@ -25,7 +25,7 @@ Then go to **Settings → Devices & services → Add integration → Room Climat
 | Outdoor temperature sensor | `sensor.outdoor_temperature` | the HVAC season is computed from it (see [HVAC season](#hvac-season)) |
 | Reference room temperature sensor | `sensor.living_room_temperature` | optional; an indoor temperature that can force heating or cooling |
 | Heat pump | `climate.heat_pump` | optional; heating while any radiator should heat, off otherwise (see [Heat pump](#heat-pump)) |
-| Hot water | `water_heater.hot_water` | optional; on at the hot water temperature while Presence is *Home* or *Arriving*, off while *Away* (see [Hot water](#hot-water)) |
+| Hot water | `water_heater.hot_water` | optional; on at the hot water temperature while Presence is *Home*, *Out* or *Arriving*, off while *Away* (see [Hot water](#hot-water)) |
 | Notify services | `mobile_app_my_phone` or `notify.my_group` | optional; told when an A/C does not switch mode. A notify action (mobile app) or a notify entity (e.g. a notify group helper) |
 
 ### Presence
@@ -35,10 +35,11 @@ The House device has a **Presence** select (`select.<house>_presence`), the only
 | Option | Meaning |
 |---|---|
 | **Home** | someone is home: rooms heat and cool on their schedules, hot water on |
+| **Out** (eco) | nobody is home for a few hours: every room as outside its schedule (eco temperature when heating, A/C off when cooling; the bathroom follows its room), hot water on, heat pump on the home curve, the season as at home |
 | **Arriving** (prepare house) | nobody is home yet, but someone is on the way: rooms in use pre-heat (or pre-cool in the cooling season), hot water on, heat pump on the home curve |
 | **Away** | nobody is home: rooms keep the frost protection temperature (or are off), hot water off, heat pump on the away curve |
 
-Set it from a dashboard or from your presence automations (`select.select_option`), e.g. *Home* when someone enters the home zone and *Away* when the zone has been empty for a while. It is kept across restarts; a new House starts at *Home*. Before 2.0 presence came from an *At home* and a *Prepare house* entity; the first start after the upgrade takes the value from them once (at home → *Home*, else prepare house on → *Arriving*, else *Away*) and they are not read after that.
+Set it from a dashboard or from your presence automations (`select.select_option`), e.g. *Home* when someone enters the home zone, *Out* when everybody has left and *Away* when the zone has been empty for a while. Changing Presence drops manual targets; switching to or from *Out* also turns the rooms' *Floor heating* switches off. It is kept across restarts; a new House starts at *Home*. Before 2.0 presence came from an *At home* and a *Prepare house* entity; the first start after the upgrade takes the value from them once (at home → *Home*, else prepare house on → *Arriving*, else *Away*) and they are not read after that.
 
 ### Room (once per room)
 
@@ -87,10 +88,10 @@ Houses set up before 0.4 read the season from an *HVAC season entity* until an o
 
 | HVAC season | Room in use | Room not in use |
 |---|---|---|
-| **Heating** | heats: comfort temperature on schedule, eco temperature off schedule; A/C off | frost protection |
+| **Heating** | heats: comfort temperature on schedule, eco temperature off schedule or while Presence is *Out*; A/C off | frost protection |
 | **Frost protection** | frost protection; **pre-heat temperature** while Presence is *Arriving* | frost protection |
 | **Comfort**, Presence *Arriving* in heating weather | **pre-heat temperature** | off |
-| **Cooling** | A/C cools to the cooling temperature on schedule, off outside it. Needs Presence *Home* or *Arriving*. Radiators off. | off |
+| **Cooling** | A/C cools to the cooling temperature on schedule, off outside it. Needs Presence *Home* or *Arriving* (off while *Out*). Radiators off. | off |
 | **Comfort** | off | off |
 | not known yet (outdoor sensor never read), or no House set up | devices held as they are (status *waiting*) | same |
 
@@ -227,7 +228,7 @@ Commands sent by the integration carry their own context and devices get a 45 s 
 
 **House device**
 - *Season* sensor (`heating`, `cooling`, `comfort`, `frost_protection`, `waiting`); attributes show the outdoor and reference temperatures, the next season and since when, pre-heat, presence, prepare house and each floor thermostat's setpoint.
-- *Presence* select (`away`, `arriving`, `home`, see [Presence](#presence)).
+- *Presence* select (`away`, `arriving`, `out`, `home`, see [Presence](#presence)).
 - *Automatic control* switch (see [Automatic control](#automatic-control)).
 - *Debug log file* switch (see [Logging](#logging)).
 - *Frost protection temperature* (12 °C, what rooms keep in frost protection, and the lowest any room with a temperature sensor is allowed to fall to), *Frost protection hysteresis* (0.5 °C, Configuration), *Pre-heat temperature* (18 °C, for every room that has no pre-heat temperature of its own), *Drying humidity threshold* (65 %), *Drying hysteresis* (5 %).

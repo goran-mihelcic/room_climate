@@ -138,6 +138,7 @@ class RoomController:
         self.season: str | None = None
         self.at_home: bool = True
         self.prepare: bool = False
+        self.out: bool = False  # Presence out: the schedules count as off
         self.regime: str = REGIME_OFF
         self.reason: str = "waiting"
         self.in_schedule: bool = False
@@ -542,21 +543,28 @@ class RoomController:
         self.season = house.read_season() if house else None
         self.at_home = house.read_at_home() if house else True
         self.prepare = house.read_prepare() if house else False
+        was_out, self.out = self.out, house.read_out() if house else False
         self.room_temperature = self._read_sensor_or_devices(
             CONF_TEMP_SENSOR, "current_temperature"
         )
         self.humidity = self._read_sensor_or_devices(CONF_HUMIDITY_SENSOR, "current_humidity")
-        was_in_schedule, self.in_schedule = self.in_schedule, self._read_schedule(CONF_SCHEDULE)
+        # While out (Presence) every room is as outside its schedule: eco, A/C off.
+        was_in_schedule = self.in_schedule
+        self.in_schedule = self._read_schedule(CONF_SCHEDULE) and not self.out
         if (
             self._schedule_seen
-            and was_in_schedule != self.in_schedule
+            and (was_in_schedule, was_out) != (self.in_schedule, self.out)
             and self.values.get("floor_heating")
         ):
             # The Floor heating switch is for the period it was turned on in.
-            _LOGGER.info("%s: schedule changed, Floor heating switched off", self.entry.title)
+            _LOGGER.info(
+                "%s: schedule or presence changed, Floor heating switched off", self.entry.title
+            )
             self.values["floor_heating"] = False
         self._schedule_seen = True
-        self.in_bath_period = self.has_bathroom and self._read_schedule(CONF_BATH_SCHEDULE)
+        self.in_bath_period = (
+            self.has_bathroom and self._read_schedule(CONF_BATH_SCHEDULE) and not self.out
+        )
         self._update_corrections()
 
         # ---- regime --------------------------------------------------
@@ -591,8 +599,8 @@ class RoomController:
         self._check_frost_guard(house, season)
 
         # ---- period keys: a change resets manual targets ----------------
-        room_key = (self.regime, self.in_schedule, v["override"])
-        bath_key = (self.regime, self.in_bath_period, v["override"], v.get("bath_on"))
+        room_key = (self.regime, self.in_schedule, self.out, v["override"])
+        bath_key = (self.regime, self.in_bath_period, self.out, v["override"], v.get("bath_on"))
         for group, key in (
             (self.heaters, room_key),
             (self.coolers, room_key),
@@ -964,7 +972,7 @@ class RoomController:
             f"{self.room_status} ({self.regime}, {self.reason}) target={self.room_target} "
             f"radiators={self.heater_setpoint} "
             f"room={self.room_temperature} humidity={self.humidity} {dry}"
-            f"season={self.season} at_home={self.at_home} prepare={self.prepare} "
+            f"season={self.season} at_home={self.at_home} out={self.out} prepare={self.prepare} "
             f"in_schedule={self.in_schedule} boost={self.boost} drying={self.drying} "
             f"corrections={self.corrections} bath={self.bath_status}/{self.bath_target} "
             f"devices={devices}"
@@ -1020,6 +1028,7 @@ class RoomController:
             "reason": self.reason,
             "season": self.season,
             "at_home": self.at_home,
+            "out": self.out,
             "prepare_house": self.prepare,
             "in_use": self.values["in_use"],
             "in_schedule": self.in_schedule,
