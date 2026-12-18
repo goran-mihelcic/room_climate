@@ -668,32 +668,23 @@ async def test_presence_is_kept_across_a_restart(hass, house, freezer) -> None:
     assert hass.states.get(PRESENCE).state == "arriving"
 
 
-@pytest.mark.parametrize(
-    ("at_home", "prepare", "expected"),
-    [
-        ("on", "on", "home"),
-        ("off", "on", "arriving"),
-        ("off", "off", "away"),
-        ("unavailable", "off", "home"),  # unknown: home, as before
-    ],
-)
-async def test_presence_starts_from_the_old_entities(
-    hass, house, freezer, at_home, prepare, expected
-) -> None:
-    """Upgrade to 2.0: the first Presence comes from the At home / Prepare house entities,
-    which are not read after that."""
-    hass.states.async_set(AT_HOME, at_home)
-    hass.states.async_set(PREPARE, prepare)
+async def test_old_presence_entities_are_dropped(hass, house, freezer) -> None:
+    """The pre-2.0 At home / Prepare house options are removed and never read."""
+    hass.states.async_set(AT_HOME, "off")
+    hass.states.async_set(PREPARE, "on")
+    _restore_presence(hass, "away")
     legacy = {**HOUSE_OPTIONS, "at_home_entity": AT_HOME, "prepare_entity": PREPARE}
-    await _add(hass, "House", "house", legacy)
+    house_entry = await _add(hass, "House", "house", legacy)
     await _add(hass, "Living Room", "room", ROOM_OPTIONS)
     await _settle(hass, freezer)
-    assert hass.states.get(PRESENCE).state == expected
-
-    hass.states.async_set(AT_HOME, "off" if at_home == "on" else "on")
-    hass.states.async_set(PREPARE, "off" if prepare == "on" else "on")
+    assert "at_home_entity" not in house_entry.options
+    assert "prepare_entity" not in house_entry.options
+    assert house_entry.options["season_entity"] == SEASON  # the rest is kept
+    assert house_entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(PRESENCE).state == "away"
+    hass.states.async_set(AT_HOME, "on")
     await _settle(hass, freezer)
-    assert hass.states.get(PRESENCE).state == expected
+    assert hass.states.get(PRESENCE).state == "away"
 
 
 async def test_floor_thermostat_takes_highest_radiator_of_all_rooms(hass, house, freezer) -> None:

@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_ENTRY_TYPE, DOMAIN, TYPE_HOUSE
+from .const import CONF_ENTRY_TYPE, DOMAIN, RETIRED_HOUSE_OPTIONS, TYPE_HOUSE
 from .controller import RoomController
 from .house import HouseController
 
@@ -35,6 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoomClimateConfigEntry) 
         controller: RoomController | HouseController = HouseController(hass, entry)
     else:
         controller = RoomController(hass, entry)
+    _async_drop_retired_options(hass, entry)
     entry.runtime_data = controller
     _async_register_devices(hass, entry, controller)
     _async_remove_retired_entities(hass, entry)
@@ -77,6 +78,14 @@ def _async_register_devices(
     for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
         if bath_id in device.identifiers:  # bathroom removed in Configure
             devices.async_remove_device(device.id)
+
+
+def _async_drop_retired_options(hass: HomeAssistant, entry: RoomClimateConfigEntry) -> None:
+    """Options of entities a newer version no longer reads. Done before the update
+    listener is added, so it does not reload the entry."""
+    if any(key in entry.options for key in RETIRED_HOUSE_OPTIONS):
+        options = {k: v for k, v in entry.options.items() if k not in RETIRED_HOUSE_OPTIONS}
+        hass.config_entries.async_update_entry(entry, options=options)
 
 
 def _async_remove_retired_entities(hass: HomeAssistant, entry: RoomClimateConfigEntry) -> None:

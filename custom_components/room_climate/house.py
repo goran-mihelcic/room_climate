@@ -27,13 +27,10 @@ from homeassistant.util import dt as dt_util
 
 from .command_queue import async_queued_call
 from .const import (
-    AWAY_STATES,
-    CONF_AT_HOME,
     CONF_HEAT_PUMP,
     CONF_HOT_WATER,
     CONF_NOTIFY,
     CONF_OUTDOOR,
-    CONF_PREPARE,
     CONF_REFERENCE,
     CONF_SEASON,
     CONF_TEMP_SENSOR,
@@ -43,7 +40,6 @@ from .const import (
     HEAT_PUMP_NUMBERS,
     HOT_WATER_NUMBERS,
     HOUSE_NUMBERS,
-    ON_STATES,
     PRESENCE_ARRIVING,
     PRESENCE_AWAY,
     PRESENCE_HOME,
@@ -178,14 +174,6 @@ class HouseController:
         @callback
         def _started(_hass: HomeAssistant) -> None:
             self._running = True
-            if self.values["presence"] not in PRESENCE_OPTIONS:
-                # First start after the upgrade to 2.0: carry on from the old entities.
-                self.values["presence"] = self._legacy_presence()
-                _LOGGER.info(
-                    "%s: Presence starts as %s (from the At home / Prepare house entities)",
-                    self.entry.title,
-                    self.values["presence"],
-                )
             self.entry.async_on_unload(
                 async_track_state_change_event(self.hass, watched, _inputs_changed)
             )
@@ -601,9 +589,10 @@ class HouseController:
 
     @property
     def presence(self) -> str:
-        """The House Presence select: away, arriving (prepare the house) or home."""
+        """The House Presence select: away, arriving (prepare the house), out or home.
+        Home until it has a value (a new House)."""
         value = self.values.get("presence")
-        return value if value in PRESENCE_OPTIONS else self._legacy_presence()
+        return value if value in PRESENCE_OPTIONS else PRESENCE_HOME
 
     @callback
     def set_presence(self, value: str) -> None:
@@ -617,19 +606,6 @@ class HouseController:
             for room in get_data(self.hass).rooms.values():
                 room.resume_automatic()
         self.settings_changed()
-
-    def _legacy_presence(self) -> str:
-        """Presence from the At home / Prepare house entities of versions before 2.0,
-        only until the select has a value of its own. Home while unknown."""
-        opts = self.entry.options
-        home_id, prepare_id = opts.get(CONF_AT_HOME), opts.get(CONF_PREPARE)
-        home = self.hass.states.get(home_id) if home_id else None
-        if home is None or home.state.lower() not in AWAY_STATES:
-            return PRESENCE_HOME
-        prepare = self.hass.states.get(prepare_id) if prepare_id else None
-        if prepare is not None and prepare.state.lower() in ON_STATES:
-            return PRESENCE_ARRIVING
-        return PRESENCE_AWAY
 
     def read_at_home(self) -> bool:
         """Home or out for a few hours: the season, hot water and heat pump curve stay

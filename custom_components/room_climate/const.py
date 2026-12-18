@@ -12,14 +12,12 @@ TYPE_HOUSE: Final = "house"
 TYPE_ROOM: Final = "room"
 
 # ---- House options ------------------------------------------------------
-# Before 2.0 presence came from these two entities; now from the House Presence select.
-# Still read once, for its first value after the upgrade.
-CONF_AT_HOME: Final = "at_home_entity"
+# Before 2.0 presence came from two entities; their options are dropped at start-up (2.4).
+RETIRED_HOUSE_OPTIONS: Final = ("at_home_entity", "prepare_entity")
 CONF_OUTDOOR: Final = "outdoor_entity"  # outdoor temperature: the season is computed from it
 CONF_REFERENCE: Final = "reference_entity"  # indoor temperature that can force heat/cool
 CONF_HEAT_PUMP: Final = "heat_pump_entity"  # heating while heating is needed, else off
 CONF_HOT_WATER: Final = "hot_water_entity"  # on while someone is home (or prepare house)
-CONF_PREPARE: Final = "prepare_entity"
 CONF_NOTIFY: Final = "notify_services"
 # Before 0.4: the season came from this entity. Still read while no outdoor sensor is set.
 CONF_SEASON: Final = "season_entity"
@@ -98,7 +96,6 @@ PRESENCE_OUT: Final = "out"
 PRESENCE_OPTIONS: Final = [PRESENCE_AWAY, PRESENCE_ARRIVING, PRESENCE_OUT, PRESENCE_HOME]
 
 ON_STATES: Final = {"on", "home", "true"}
-AWAY_STATES: Final = {"off", "not_home", "away", "false"}
 
 # ---- Room regime (what the room is doing right now) ---------------------
 REGIME_HEAT: Final = "heat"
